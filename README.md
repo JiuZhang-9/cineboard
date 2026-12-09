@@ -11,10 +11,12 @@ CineBoard 是一个面向 Windows 的本地桌面「拉片 + 分镜」工作台�
 - Windows 桌面应用骨架（Electron + React + TypeScript）
 - 本地主页：新建项目（选择影片）、打开项目（选择文件夹）、最近项目
 - 自动更新：启动检查、后台下载、重启安装
-- GitHub Actions 自动构建 Windows 安装包
 - NSIS 安装包（非网页、非 localhost）
+- 发布方式：当前由维护者本地构建并上传 GitHub Releases；GitHub Actions 工作流已准备，待 GitHub 授权补上 `workflow` 权限后启用
 
 影片分析、拉片台、分镜墙、时间线等功能将在后续版本接入。
+
+> 当前版本未做代码签名，Windows 首次安装可能提示“未知发布者”。选择“更多信息 → 仍要运行”即可。
 
 ## 下载与安装
 
