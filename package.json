@@ -1,6 +1,6 @@
 {
   "name": "cineboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "CineBoard — Windows desktop shot analysis and storyboard workspace",
@@ -25,7 +25,6 @@
     "publish": "npm run build && electron-builder --win nsis --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
