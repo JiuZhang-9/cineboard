@@ -1,0 +1,40 @@
+appId: com.cineboard.app
+productName: CineBoard
+copyright: Copyright © 2026 CineBoard
+
+directories:
+  output: release
+  buildResources: build
+
+electronDist: node_modules/electron/dist
+
+files:
+  - dist/renderer/**/*
+  - electron/**/*
+  - package.json
+
+asar: true
+npmRebuild: false
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: CineBoard-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  shortcutName: CineBoard
+
+publish:
+  provider: github
+  owner: JiuZhang-9
+  repo: cineboard
+  releaseType: release
