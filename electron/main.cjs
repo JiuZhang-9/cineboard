@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const path = require('node:path')
-const { autoUpdater } = require('electron-updater')
+const { checkForUpdates, installUpdate } = require('./update.cjs')
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL)
 const APP_ID = 'com.cineboard.app'
@@ -111,8 +111,12 @@ function registerIpc() {
       return { ok: false, message: '开发模式不检查更新。' }
     }
     try {
-      const result = await autoUpdater.checkForUpdates()
-      return { ok: true, version: result?.updateInfo?.version ?? null }
+      const result = await checkForUpdates(sendUpdateStatus)
+      return {
+        ok: true,
+        version: result?.version ?? null,
+        updated: result?.updated ?? false,
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       sendUpdateStatus({ state: 'error', message })
@@ -122,52 +126,21 @@ function registerIpc() {
 
   ipcMain.handle('update:install', () => {
     if (!app.isPackaged) return false
-    autoUpdater.quitAndInstall()
-    return true
+    return installUpdate()
   })
 }
 
 function registerUpdater() {
-  autoUpdater.autoDownload = true
-  autoUpdater.autoInstallOnAppQuit = true
+  if (!app.isPackaged) return
 
-  autoUpdater.on('checking-for-update', () => {
-    sendUpdateStatus({ state: 'checking' })
-  })
-  autoUpdater.on('update-available', (info) => {
-    sendUpdateStatus({ state: 'available', version: info.version })
-  })
-  autoUpdater.on('update-not-available', (info) => {
-    sendUpdateStatus({ state: 'not-available', version: info.version })
-  })
-  autoUpdater.on('download-progress', (progress) => {
-    sendUpdateStatus({
-      state: 'downloading',
-      percent: Math.round(progress.percent),
-      transferred: progress.transferred,
-      total: progress.total,
-    })
-  })
-  autoUpdater.on('update-downloaded', (info) => {
-    sendUpdateStatus({ state: 'downloaded', version: info.version })
-  })
-  autoUpdater.on('error', (error) => {
-    sendUpdateStatus({
-      state: 'error',
-      message: error instanceof Error ? error.message : String(error),
-    })
-  })
-
-  if (app.isPackaged) {
-    setTimeout(() => {
-      autoUpdater.checkForUpdates().catch((error) => {
-        sendUpdateStatus({
-          state: 'error',
-          message: error instanceof Error ? error.message : String(error),
-        })
+  setTimeout(() => {
+    checkForUpdates(sendUpdateStatus).catch((error) => {
+      sendUpdateStatus({
+        state: 'error',
+        message: error instanceof Error ? error.message : String(error),
       })
-    }, 3000)
-  }
+    })
+  }, 3000)
 }
 
 app.whenReady().then(() => {
