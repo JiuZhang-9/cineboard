@@ -1,0 +1,44 @@
+{
+  "name": "cineboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CineBoard — Windows desktop shot analysis and storyboard workspace",
+  "author": "JiuZhang-9",
+  "license": "MIT",
+  "main": "electron/main.cjs",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JiuZhang-9/cineboard.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\"",
+    "dev:renderer": "vite",
+    "dev:electron": "wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "dist": "npm run build && electron-builder --win nsis",
+    "publish": "npm run build && electron-builder --win nsis --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "cross-env": "^10.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "wait-on": "^9.5.1"
+  }
+}
