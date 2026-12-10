@@ -4,17 +4,20 @@ CineBoard 是一个面向 Windows 的本地桌面「拉片 + 分镜」工作台�
 
 > 本项目与 Shotloom / 镜织 无关联，不使用其名称、Logo、贴纸、音效或其它资产。
 
-## 当前版本：0.1.1
+## 当前版本：0.2.0
 
-这是第一个可安装、可自动更新的测试版本，包含：
+0.2.0 是第一个具备完整“导入 → 切镜 → 拉片”链路的测试版本：
 
-- Windows 桌面应用骨架（Electron + React + TypeScript）
-- 本地主页：新建项目（选择影片）、打开项目（选择文件夹）、最近项目
-- 自动更新：启动检查、后台下载、重启安装
-- NSIS 安装包（非网页、非 localhost）
-- 发布方式：当前由维护者本地构建并上传 GitHub Releases；GitHub Actions 工作流已准备，待 GitHub 授权补上 `workflow` 权限后启用
+- Windows 桌面应用（Electron + React + TypeScript），NSIS 安装包
+- 新建项目：选择影片后自动探测元数据、生成缩略图、胶片条与波形
+- 不支持的容器/编码自动生成 720p H.264 代理（例如 MKV/AVI）
+- 自动切镜：FFmpeg 场景检测，生成镜头列表与切点
+- 拉片台：视频播放、逐帧、镜头跳转、镜头列表、镜头信息、笔记、截取当前帧、专注模式
+- 工程保存/重开：`project.json` + 素材 + 截图，自动保存笔记
+- 最近项目、自动更新
+- 首次导入长片可能需要几分钟生成代理，应用会显示进度遮罩
 
-影片分析、拉片台、分镜墙、时间线等功能将在后续版本接入。
+尚未实现：手动分割/合并切点、代表帧自选、分镜墙、时间线、导出 PPT/XML/视频。这些会在后续版本接入。
 
 > 当前版本未做代码签名，Windows 首次安装可能提示“未知发布者”。选择“更多信息 → 仍要运行”即可。
 
@@ -30,7 +33,7 @@ CineBoard 是一个面向 Windows 的本地桌面「拉片 + 分镜」工作台�
 ## 自动更新
 
 - 应用启动后通过 GitHub API（`api.github.com`）检查最新版本。
-- 有新版本时后台下载安装包；只使用 GitHub API 和 releases 资源，不依赖 `github.com` 页面。
+- 有新版本时后台下载安装包；只使用 GitHub API 和 Release 资产 API，不依赖被阻断的 `github.com` 页面。
 - 下载完成后提示重启，点击「重启更新」即可。
 - 更新失败会保留旧版本，不影响工程数据。
 
@@ -49,15 +52,13 @@ npm run dev
 npm run dist
 ```
 
-发布新版本：
+构建产物在 `release/`：
 
-```bash
-npm version patch
-git push
-git push origin --tags
-```
+- `CineBoard-Setup-x.y.z.exe`
+- `CineBoard-Setup-x.y.z.exe.blockmap`
+- `latest.yml`
 
-GitHub Actions 会自动构建并发布。
+发布新版本时，把安装包、blockmap、latest.yml 上传到 GitHub Release。当前发布由维护者本地构建并上传；GitHub Actions 工作流已准备，待 GitHub 授权补上 `workflow` 权限后启用。
 
 ## 技术栈
 
@@ -66,20 +67,29 @@ GitHub Actions 会自动构建并发布。
 | 桌面壳 | Electron |
 | 界面 | React 19 + TypeScript |
 | 构建 | Vite |
-| 自动更新 | electron-updater |
+| 视频/音频处理 | FFmpeg / FFprobe（随安装包分发） |
+| 自动更新 | 自研 GitHub API 更新器（`api.github.com`） |
 | 打包 | electron-builder（NSIS） |
-| CI/CD | GitHub Actions |
+| 工程存储 | JSON 工程文件 + 本地素材/缓存 |
 
-后续会加入：FFmpeg、SQLite、React Flow、Konva、PptxGenJS、FCP7 XML/FCPXML。
+后续会加入：SQLite、React Flow、Konva、PptxGenJS、FCP7 XML/FCPXML。
 
 ## 项目结构
 
 ```
 cineboard/
-├─ .github/workflows/     # CI 与 Release
-├─ electron/              # 主进程与 preload
-├─ renderer/              # React 界面
-├─ electron-builder.yml   # Windows 安装包配置
+├─ electron/
+│  ├─ main.cjs            # 窗口、IPC、更新
+│  ├─ preload.cjs         # 安全桥
+│  ├─ media.cjs           # FFmpeg/FFprobe 封装
+│  ├─ project.cjs         # 工程创建/保存/切镜/截帧
+│  ├─ protocol.cjs        # cineboard-media:// 本地媒体协议
+│  └─ update.cjs          # GitHub API 自动更新
+├─ renderer/
+│  ├─ src/components/     # Home / Review
+│  ├─ src/App.tsx
+│  └─ src/styles.css
+├─ electron-builder.yml
 ├─ package.json
 └─ vite.config.ts
 ```
@@ -87,10 +97,11 @@ cineboard/
 ## Roadmap
 
 - [x] 桌面壳、主页、最近项目
-- [x] 自动更新与 GitHub Actions 发布
-- [ ] 影片导入、代理转码、缩略图、波形
-- [ ] 自动切镜与手动校正
-- [ ] 拉片台：播放、逐帧、截帧、代表帧、笔记
+- [x] 自动更新（GitHub API，适配国内网络）
+- [x] 影片导入、代理转码、缩略图、胶片条、波形
+- [x] 自动切镜（FFmpeg 场景检测）
+- [x] 拉片台：播放、逐帧、镜头导航、镜头信息、笔记、截帧、专注模式
+- [ ] 手动分割/合并切点、代表帧自选
 - [ ] 分镜墙：画布、卡片、分组、连线、批注
 - [ ] 导出：分镜图、总览、PPTX
 - [ ] 时间线、音频、MP4、FCP7 XML/FCPXML
@@ -98,4 +109,4 @@ cineboard/
 
 ## License
 
-MIT。第三方组件与模型将按各自许可单独署名。
+MIT。第三方组件与 FFmpeg 分发说明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
