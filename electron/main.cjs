@@ -1,6 +1,11 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const path = require('node:path')
 const { checkForUpdates, installUpdate } = require('./update.cjs')
+const projectService = require('./project.cjs')
+const { registerMediaScheme, handleMediaProtocol } = require('./protocol.cjs')
+
+registerMediaScheme()
+
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL)
 const APP_ID = 'com.cineboard.app'
@@ -19,6 +24,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.setAppUserModelId(APP_ID)
+app.setName('CineBoard')
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -69,6 +75,15 @@ function createWindow() {
 function registerIpc() {
   ipcMain.handle('app:get-version', () => app.getVersion())
   ipcMain.handle('app:get-platform', () => process.platform)
+  ipcMain.handle('app:get-launch-project', async () => {
+    const dir = process.env.CINEBOARD_OPEN_PROJECT
+    if (!dir) return null
+    try {
+      return await projectService.openProject(dir)
+    } catch {
+      return null
+    }
+  })
 
   ipcMain.handle('dialog:choose-video', async () => {
     if (!mainWindow) return null
@@ -103,6 +118,26 @@ function registerIpc() {
       shell.showItemInFolder(targetPath)
     }
     return true
+  })
+
+  ipcMain.handle('project:create', async (_event, videoPath) => {
+    return projectService.createProjectFromVideo(videoPath)
+  })
+
+  ipcMain.handle('project:open', async (_event, dir) => {
+    return projectService.openProject(dir)
+  })
+
+  ipcMain.handle('project:save', async (_event, project) => {
+    return projectService.saveProject(project)
+  })
+
+  ipcMain.handle('analyze:shots', async (_event, dir, threshold) => {
+    return projectService.analyzeShots(dir, threshold)
+  })
+
+  ipcMain.handle('media:capture-frame', async (_event, dir, timeSeconds) => {
+    return projectService.captureFrame(dir, timeSeconds)
   })
 
   ipcMain.handle('update:check', async () => {
@@ -144,6 +179,7 @@ function registerUpdater() {
 }
 
 app.whenReady().then(() => {
+  handleMediaProtocol()
   registerIpc()
   registerUpdater()
   if (!isDev) Menu.setApplicationMenu(null)
