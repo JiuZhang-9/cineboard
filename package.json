@@ -1,6 +1,6 @@
 {
   "name": "cineboard",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "CineBoard — Windows desktop shot analysis and storyboard workspace",
@@ -29,6 +29,8 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@ffprobe-installer/ffprobe": "^2.1.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
