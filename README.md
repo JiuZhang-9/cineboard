@@ -103,7 +103,7 @@ npm run dist
 - `CineBoard-Setup-x.y.z.exe.blockmap`
 - `latest.yml`
 
-发布新版本时，把安装包、blockmap、latest.yml 上传到 GitHub Release。当前发布由维护者本地构建并上传；GitHub Actions 工作流已准备，待 GitHub 授权补上 `workflow` 权限后启用。
+发布新版本时，把安装包、blockmap、latest.yml 上传到 GitHub Release。当前发布由维护者本地构建并上传；CI 工作流会在 push/PR 时运行 typecheck、单元测试与渲染层构建。
 
 ## 技术栈
 
