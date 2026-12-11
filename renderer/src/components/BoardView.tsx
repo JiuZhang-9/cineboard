@@ -1,0 +1,1117 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  MAX_BOARD_ZOOM,
+  MIN_BOARD_ZOOM,
+  arrangeCards,
+  clamp,
+  ensureBoard,
+  fitBoard,
+  sanitizeBoard,
+  viewportCenter,
+} from '../board-ops'
+import { mediaUrl } from '../media'
+import { formatTimecode, normalizeRate } from '../timecode'
+import type {
+  Board,
+  BoardAnnotation,
+  BoardConnection,
+  BoardGroup,
+  Project,
+} from '../types'
+
+type BoardViewProps = {
+  project: Project
+  onChange: (project: Project) => void
+  onBack: () => void
+  onOpenShot: (shotId: string) => void
+  onNotice: (message: string) => void
+}
+
+type Selected =
+  | { type: 'card'; id: string }
+  | { type: 'group'; id: string }
+  | { type: 'connection'; id: string }
+  | { type: 'annotation'; id: string }
+  | null
+
+type DragState = {
+  type: 'pan' | 'card' | 'group' | 'annotation' | 'resize'
+  id?: string
+  startX: number
+  startY: number
+  zoom: number
+  moved: boolean
+  panX?: number
+  panY?: number
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  cards?: Array<{ id: string; x: number; y: number }>
+}
+
+const GROUP_COLORS = ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6']
+
+export default function BoardView({
+  project,
+  onChange,
+  onBack,
+  onOpenShot,
+  onNotice,
+}: BoardViewProps) {
+  const api = window.cineboardApi
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const projectRef = useRef(project)
+  const boardRef = useRef<Board>(project.board)
+  const dragRef = useRef<DragState | null>(null)
+  const saveTimerRef = useRef<number | null>(null)
+  const pendingRef = useRef<Project | null>(null)
+  const saveSeqRef = useRef(0)
+
+  const [board, setBoard] = useState<Board>(project.board)
+  const [selected, setSelected] = useState<Selected>(null)
+  const [linkMode, setLinkMode] = useState(false)
+  const [linkSourceId, setLinkSourceId] = useState<string | null>(null)
+  const [dragging, setDragging] = useState<string | null>(null)
+  const [saveState, setSaveState] = useState<
+    'saved' | 'saving' | 'dirty'
+  >('saved')
+
+  const rate = useMemo(
+    () =>
+      normalizeRate(
+        project.media.fpsNum,
+        project.media.fpsDen,
+        project.media.fps,
+      ),
+    [project.media.fpsNum, project.media.fpsDen, project.media.fps],
+  )
+
+  const shotById = useMemo(
+    () => new Map(project.shots.map((shot) => [shot.id, shot])),
+    [project.shots],
+  )
+  const shotIndexById = useMemo(
+    () =>
+      new Map(
+        project.shots.map((shot, index) => [shot.id, index]),
+      ),
+    [project.shots],
+  )
+  const cardById = useMemo(
+    () => new Map(board.cards.map((card) => [card.id, card])),
+    [board.cards],
+  )
+
+  useEffect(() => {
+    projectRef.current = project
+  }, [project])
+
+  useEffect(() => {
+    if (project.board !== boardRef.current) {
+      boardRef.current = project.board
+      setBoard(project.board)
+    }
+  }, [project.board])
+
+  const setBoardLive = useCallback((next: Board) => {
+    boardRef.current = next
+    setBoard(next)
+  }, [])
+
+  const saveTarget = useCallback(async () => {
+    const target = pendingRef.current
+    if (!target || !api) return
+
+    const sequence = ++saveSeqRef.current
+    setSaveState('saving')
+    try {
+      await api.saveProject(target)
+      if (sequence !== saveSeqRef.current) return
+      if (pendingRef.current === target) {
+        pendingRef.current = null
+        setSaveState('saved')
+      } else {
+        setSaveState('dirty')
+      }
+    } catch (error) {
+      if (sequence === saveSeqRef.current) {
+        setSaveState('dirty')
+        onNotice(
+          error instanceof Error ? error.message : '分镜墙保存失败。',
+        )
+      }
+    }
+  }, [api, onNotice])
+
+  const scheduleSave = useCallback(
+    (nextProject: Project, immediate = false) => {
+      pendingRef.current = nextProject
+      setSaveState('dirty')
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current)
+        saveTimerRef.current = null
+      }
+      if (immediate) {
+        void saveTarget()
+        return
+      }
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null
+        void saveTarget()
+      }, 500)
+    },
+    [saveTarget],
+  )
+
+  const commitBoard = useCallback(
+    (nextBoard: Board, immediate = true) => {
+      setBoardLive(nextBoard)
+      const nextProject = {
+        ...projectRef.current,
+        board: nextBoard,
+      }
+      onChange(nextProject)
+      scheduleSave(nextProject, immediate)
+    },
+    [onChange, scheduleSave, setBoardLive],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current)
+      }
+      const pending = pendingRef.current
+      if (pending && api) {
+        void api.saveProject(pending)
+        pendingRef.current = null
+      }
+    }
+  }, [api])
+
+  useEffect(() => {
+    const sanitized = sanitizeBoard(project.board, project.shots)
+    let nextBoard = sanitized.board
+    let changed = sanitized.changed
+
+    const hadNoCards = project.board.cards.length === 0
+    if (nextBoard.cards.length === 0 && project.shots.length > 0) {
+      const seeded = ensureBoard(nextBoard, project.shots)
+      nextBoard = seeded.board
+      changed = changed || seeded.changed
+    }
+    if (!changed) return
+
+    const viewport = viewportRef.current
+    if (viewport && (hadNoCards || sanitized.board.cards.length === 0)) {
+      nextBoard = {
+        ...nextBoard,
+        ...fitBoard(
+          nextBoard,
+          viewport.clientWidth,
+          viewport.clientHeight,
+        ),
+      }
+    }
+
+    boardRef.current = nextBoard
+    setBoard(nextBoard)
+    const nextProject = { ...project, board: nextBoard }
+    onChange(nextProject)
+    scheduleSave(nextProject, true)
+    // 只在进入分镜墙时清理/首次铺卡
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const zoomAt = useCallback(
+    (factor: number, anchorX?: number, anchorY?: number) => {
+      const viewport = viewportRef.current
+      if (!viewport) return
+      const rect = viewport.getBoundingClientRect()
+      const ax = anchorX ?? rect.width / 2
+      const ay = anchorY ?? rect.height / 2
+      const current = boardRef.current
+      const nextZoom = clamp(
+        current.zoom * factor,
+        MIN_BOARD_ZOOM,
+        MAX_BOARD_ZOOM,
+      )
+      if (nextZoom === current.zoom) return
+      const scale = nextZoom / current.zoom
+      commitBoard(
+        {
+          ...current,
+          zoom: nextZoom,
+          panX: ax - (ax - current.panX) * scale,
+          panY: ay - (ay - current.panY) * scale,
+        },
+        false,
+      )
+    },
+    [commitBoard],
+  )
+
+  const zoomAtRef = useRef(zoomAt)
+  useEffect(() => {
+    zoomAtRef.current = zoomAt
+  }, [zoomAt])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const handleWheel = (event: WheelEvent) => {
+      event.preventDefault()
+      const rect = viewport.getBoundingClientRect()
+      const factor = Math.exp(-event.deltaY * 0.0015)
+      zoomAtRef.current(
+        factor,
+        event.clientX - rect.left,
+        event.clientY - rect.top,
+      )
+    }
+    viewport.addEventListener('wheel', handleWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', handleWheel)
+  }, [])
+
+  const handleFit = () => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const fitted = fitBoard(
+      boardRef.current,
+      viewport.clientWidth,
+      viewport.clientHeight,
+    )
+    commitBoard({ ...boardRef.current, ...fitted }, true)
+  }
+
+  const handleLink = useCallback(
+    (cardId: string) => {
+      if (!linkSourceId) {
+        setLinkSourceId(cardId)
+        onNotice('已选择起点，再点击终点。')
+        return
+      }
+      if (linkSourceId === cardId) {
+        setLinkSourceId(null)
+        onNotice('已取消起点。')
+        return
+      }
+
+      const current = boardRef.current
+      const exists = current.connections.some(
+        (connection) =>
+          connection.fromCardId === linkSourceId &&
+          connection.toCardId === cardId,
+      )
+      if (exists) {
+        onNotice('这条连线已存在。')
+        return
+      }
+
+      const connection: BoardConnection = {
+        id: crypto.randomUUID(),
+        fromCardId: linkSourceId,
+        toCardId: cardId,
+        label: '',
+      }
+      commitBoard(
+        {
+          ...current,
+          connections: [...current.connections, connection],
+        },
+        true,
+      )
+      setLinkSourceId(cardId)
+      onNotice('已连线。继续点击可接着连，Esc 退出。')
+    },
+    [linkSourceId, commitBoard, onNotice],
+  )
+
+  const deleteSelected = useCallback(() => {
+    if (!selected) return
+    const current = boardRef.current
+    let next = current
+
+    if (selected.type === 'card') {
+      const cards = current.cards.filter(
+        (card) => card.id !== selected.id,
+      )
+      const cardIds = new Set(cards.map((card) => card.id))
+      next = {
+        ...current,
+        cards,
+        connections: current.connections.filter(
+          (connection) =>
+            cardIds.has(connection.fromCardId) &&
+            cardIds.has(connection.toCardId),
+        ),
+      }
+    } else if (selected.type === 'group') {
+      next = {
+        ...current,
+        groups: current.groups.filter(
+          (group) => group.id !== selected.id,
+        ),
+      }
+    } else if (selected.type === 'connection') {
+      next = {
+        ...current,
+        connections: current.connections.filter(
+          (connection) => connection.id !== selected.id,
+        ),
+      }
+    } else if (selected.type === 'annotation') {
+      next = {
+        ...current,
+        annotations: current.annotations.filter(
+          (annotation) => annotation.id !== selected.id,
+        ),
+      }
+    }
+
+    if (next === current) return
+    setSelected(null)
+    commitBoard(next, true)
+  }, [selected, commitBoard])
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+
+      if (event.key === 'Escape') {
+        if (linkMode) {
+          setLinkMode(false)
+          setLinkSourceId(null)
+        } else {
+          setSelected(null)
+        }
+        return
+      }
+
+      if (
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        selected
+      ) {
+        event.preventDefault()
+        deleteSelected()
+        return
+      }
+
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault()
+        scheduleSave(
+          { ...projectRef.current, board: boardRef.current },
+          true,
+        )
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [linkMode, selected, deleteSelected, scheduleSave])
+
+  const handlePointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement
+    if (target.closest('button')) return
+
+    const viewport = viewportRef.current
+    const current = boardRef.current
+    const resizeElement = target.closest(
+      '[data-resize-id]',
+    ) as HTMLElement | null
+    const cardElement = target.closest(
+      '[data-card-id]',
+    ) as HTMLElement | null
+    const groupElement = target.closest(
+      '[data-group-id]',
+    ) as HTMLElement | null
+    const annotationElement = target.closest(
+      '[data-annotation-id]',
+    ) as HTMLElement | null
+
+    const base = {
+      startX: event.clientX,
+      startY: event.clientY,
+      zoom: current.zoom,
+      moved: false,
+    }
+
+    let drag: DragState
+    if (resizeElement) {
+      const group = current.groups.find(
+        (item) => item.id === resizeElement.dataset.resizeId,
+      )
+      if (!group) return
+      drag = {
+        ...base,
+        type: 'resize',
+        id: group.id,
+        width: group.width,
+        height: group.height,
+      }
+      setSelected({ type: 'group', id: group.id })
+    } else if (cardElement) {
+      const card = current.cards.find(
+        (item) => item.id === cardElement.dataset.cardId,
+      )
+      if (!card) return
+      drag = {
+        ...base,
+        type: 'card',
+        id: card.id,
+        x: card.x,
+        y: card.y,
+      }
+      setSelected({ type: 'card', id: card.id })
+    } else if (groupElement) {
+      const group = current.groups.find(
+        (item) => item.id === groupElement.dataset.groupId,
+      )
+      if (!group) return
+      const cards = current.cards
+        .filter((card) => {
+          const centerX = card.x + CARD_WIDTH / 2
+          const centerY = card.y + CARD_HEIGHT / 2
+          return (
+            centerX >= group.x &&
+            centerX <= group.x + group.width &&
+            centerY >= group.y &&
+            centerY <= group.y + group.height
+          )
+        })
+        .map((card) => ({ id: card.id, x: card.x, y: card.y }))
+      drag = {
+        ...base,
+        type: 'group',
+        id: group.id,
+        x: group.x,
+        y: group.y,
+        cards,
+      }
+      setSelected({ type: 'group', id: group.id })
+    } else if (annotationElement) {
+      const annotation = current.annotations.find(
+        (item) =>
+          item.id === annotationElement.dataset.annotationId,
+      )
+      if (!annotation) return
+      drag = {
+        ...base,
+        type: 'annotation',
+        id: annotation.id,
+        x: annotation.x,
+        y: annotation.y,
+      }
+      setSelected({ type: 'annotation', id: annotation.id })
+    } else {
+      drag = {
+        ...base,
+        type: 'pan',
+        panX: current.panX,
+        panY: current.panY,
+      }
+      setSelected(null)
+    }
+
+    dragRef.current = drag
+    setDragging(drag.type === 'pan' ? 'pan' : drag.type)
+    viewport?.setPointerCapture(event.pointerId)
+  }
+
+  const handlePointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = dragRef.current
+    if (!drag) return
+
+    const dx = event.clientX - drag.startX
+    const dy = event.clientY - drag.startY
+    if (!drag.moved && Math.hypot(dx, dy) > 3) drag.moved = true
+
+    if (drag.type === 'pan') {
+      setBoardLive({
+        ...boardRef.current,
+        panX: (drag.panX ?? 0) + dx,
+        panY: (drag.panY ?? 0) + dy,
+      })
+      return
+    }
+
+    const current = boardRef.current
+    const boardDx = dx / drag.zoom
+    const boardDy = dy / drag.zoom
+
+    if (drag.type === 'card' && drag.id) {
+      setBoardLive({
+        ...current,
+        cards: current.cards.map((card) =>
+          card.id === drag.id
+            ? {
+                ...card,
+                x: (drag.x ?? 0) + boardDx,
+                y: (drag.y ?? 0) + boardDy,
+              }
+            : card,
+        ),
+      })
+    } else if (drag.type === 'group' && drag.id) {
+      const group = current.groups.find((item) => item.id === drag.id)
+      if (!group) return
+      const cards = current.cards.map((card) => {
+        const original = drag.cards?.find(
+          (item) => item.id === card.id,
+        )
+        return original
+          ? {
+              ...card,
+              x: original.x + boardDx,
+              y: original.y + boardDy,
+            }
+          : card
+      })
+      setBoardLive({
+        ...current,
+        groups: current.groups.map((item) =>
+          item.id === drag.id
+            ? {
+                ...item,
+                x: (drag.x ?? 0) + boardDx,
+                y: (drag.y ?? 0) + boardDy,
+              }
+            : item,
+        ),
+        cards,
+      })
+    } else if (drag.type === 'annotation' && drag.id) {
+      setBoardLive({
+        ...current,
+        annotations: current.annotations.map((annotation) =>
+          annotation.id === drag.id
+            ? {
+                ...annotation,
+                x: (drag.x ?? 0) + boardDx,
+                y: (drag.y ?? 0) + boardDy,
+              }
+            : annotation,
+        ),
+      })
+    } else if (drag.type === 'resize' && drag.id) {
+      setBoardLive({
+        ...current,
+        groups: current.groups.map((group) =>
+          group.id === drag.id
+            ? {
+                ...group,
+                width: Math.max(160, (drag.width ?? 160) + boardDx),
+                height: Math.max(120, (drag.height ?? 120) + boardDy),
+              }
+            : group,
+        ),
+      })
+    }
+  }
+
+  const handlePointerUp = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = dragRef.current
+    if (!drag) return
+    dragRef.current = null
+    setDragging(null)
+    const viewport = viewportRef.current
+    if (viewport?.hasPointerCapture(event.pointerId)) {
+      viewport.releasePointerCapture(event.pointerId)
+    }
+
+    if (drag.type === 'card' && drag.id && !drag.moved) {
+      if (linkMode) {
+        handleLink(drag.id)
+      }
+      return
+    }
+
+    if (drag.moved) {
+      commitBoard(boardRef.current, true)
+    }
+  }
+
+  const handlePointerCancel = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = dragRef.current
+    dragRef.current = null
+    setDragging(null)
+    const viewport = viewportRef.current
+    if (viewport?.hasPointerCapture(event.pointerId)) {
+      viewport.releasePointerCapture(event.pointerId)
+    }
+    if (drag?.moved) {
+      commitBoard(boardRef.current, true)
+    }
+  }
+
+  const handleArrange = () => {
+    commitBoard(
+      arrangeCards(boardRef.current, projectRef.current.shots),
+      true,
+    )
+    onNotice('已按镜头顺序整理卡片。')
+  }
+
+  const handleComplete = () => {
+    const ensured = ensureBoard(
+      boardRef.current,
+      projectRef.current.shots,
+    )
+    if (!ensured.changed) {
+      onNotice('所有镜头都已有卡片。')
+      return
+    }
+    commitBoard(ensured.board, true)
+    onNotice('已补全缺少的镜头卡片。')
+  }
+
+  const handleAddGroup = () => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const center = viewportCenter(
+      boardRef.current,
+      viewport.clientWidth,
+      viewport.clientHeight,
+    )
+    const id = crypto.randomUUID()
+    const group: BoardGroup = {
+      id,
+      title: `场景 ${boardRef.current.groups.length + 1}`,
+      color:
+        GROUP_COLORS[
+          boardRef.current.groups.length % GROUP_COLORS.length
+        ],
+      x: center.x - 300,
+      y: center.y - 200,
+      width: 600,
+      height: 400,
+    }
+    commitBoard(
+      {
+        ...boardRef.current,
+        groups: [...boardRef.current.groups, group],
+      },
+      true,
+    )
+    setSelected({ type: 'group', id })
+  }
+
+  const handleAddAnnotation = () => {
+    const text = window.prompt('批注内容')
+    if (!text || !text.trim()) return
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const center = viewportCenter(
+      boardRef.current,
+      viewport.clientWidth,
+      viewport.clientHeight,
+    )
+    const id = crypto.randomUUID()
+    const annotation: BoardAnnotation = {
+      id,
+      x: center.x - 110,
+      y: center.y - 48,
+      text: text.trim(),
+      color: '#fbbf24',
+    }
+    commitBoard(
+      {
+        ...boardRef.current,
+        annotations: [
+          ...boardRef.current.annotations,
+          annotation,
+        ],
+      },
+      true,
+    )
+    setSelected({ type: 'annotation', id })
+  }
+
+  const handleRenameGroup = (group: BoardGroup) => {
+    const title = window.prompt('场景名称', group.title)
+    if (title === null) return
+    const trimmed = title.trim()
+    if (!trimmed || trimmed === group.title) return
+    commitBoard(
+      {
+        ...boardRef.current,
+        groups: boardRef.current.groups.map((item) =>
+          item.id === group.id ? { ...item, title: trimmed } : item,
+        ),
+      },
+      true,
+    )
+  }
+
+  const handleEditAnnotation = (annotation: BoardAnnotation) => {
+    const text = window.prompt('批注内容', annotation.text)
+    if (text === null) return
+    const trimmed = text.trim()
+    if (!trimmed) {
+      commitBoard(
+        {
+          ...boardRef.current,
+          annotations: boardRef.current.annotations.filter(
+            (item) => item.id !== annotation.id,
+          ),
+        },
+        true,
+      )
+      return
+    }
+    commitBoard(
+      {
+        ...boardRef.current,
+        annotations: boardRef.current.annotations.map((item) =>
+          item.id === annotation.id ? { ...item, text: trimmed } : item,
+        ),
+      },
+      true,
+    )
+  }
+
+  const handleDeleteGroup = (id: string) => {
+    commitBoard(
+      {
+        ...boardRef.current,
+        groups: boardRef.current.groups.filter(
+          (group) => group.id !== id,
+        ),
+      },
+      true,
+    )
+    if (selected?.type === 'group' && selected.id === id) {
+      setSelected(null)
+    }
+  }
+
+  return (
+    <div className="board-view">
+      <header className="board-toolbar">
+        <div className="board-toolbar-left">
+          <button type="button" className="back-button" onClick={onBack}>
+            ← 拉片台
+          </button>
+          <div className="board-title">
+            <strong>分镜墙</strong>
+            <span>
+              {project.name} · {project.shots.length} 镜 ·{' '}
+              {board.cards.length} 卡
+            </span>
+          </div>
+        </div>
+
+        <div className="board-actions">
+          <span className={`save-indicator ${saveState}`}>
+            {saveState === 'saving'
+              ? '保存中…'
+              : saveState === 'dirty'
+                ? '未保存'
+                : '已保存'}
+          </span>
+          <button type="button" onClick={handleComplete}>
+            补全卡片
+          </button>
+          <button type="button" onClick={handleArrange}>
+            整理卡片
+          </button>
+          <button type="button" onClick={handleAddGroup}>
+            新建场景组
+          </button>
+          <button
+            type="button"
+            className={linkMode ? 'active' : ''}
+            onClick={() => {
+              setLinkMode((value) => !value)
+              setLinkSourceId(null)
+            }}
+          >
+            连线
+          </button>
+          <button type="button" onClick={handleAddAnnotation}>
+            批注
+          </button>
+          <span className="board-zoom">
+            <button
+              type="button"
+              onClick={() => zoomAt(0.8)}
+              disabled={board.zoom <= MIN_BOARD_ZOOM}
+            >
+              −
+            </button>
+            <span>{Math.round(board.zoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => zoomAt(1.25)}
+              disabled={board.zoom >= MAX_BOARD_ZOOM}
+            >
+              ＋
+            </button>
+            <button type="button" onClick={handleFit}>
+              适应
+            </button>
+          </span>
+        </div>
+      </header>
+
+      <div
+        ref={viewportRef}
+        className={`board-viewport${
+          dragging ? ` drag-${dragging}` : ''
+        }${linkMode ? ' link-mode' : ''}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
+      >
+        <div
+          className="board-world"
+          style={{
+            transform: `translate(${board.panX}px, ${board.panY}px) scale(${board.zoom})`,
+          }}
+        >
+          {board.groups.map((group) => (
+            <div
+              key={group.id}
+              data-group-id={group.id}
+              className={`board-group${
+                selected?.type === 'group' &&
+                selected.id === group.id
+                  ? ' selected'
+                  : ''
+              }`}
+              style={{
+                left: group.x,
+                top: group.y,
+                width: group.width,
+                height: group.height,
+                borderColor: group.color,
+                background: `${group.color}12`,
+              }}
+            >
+              <div
+                className="board-group-head"
+                onDoubleClick={(event) => {
+                  event.stopPropagation()
+                  handleRenameGroup(group)
+                }}
+              >
+                <span style={{ color: group.color }}>
+                  {group.title}
+                </span>
+                <button
+                  type="button"
+                  title="删除场景组"
+                  onPointerDown={(event) =>
+                    event.stopPropagation()
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    handleDeleteGroup(group.id)
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+              <div
+                className="board-group-resize"
+                data-resize-id={group.id}
+              />
+            </div>
+          ))}
+
+          <svg className="board-connections" width="1" height="1">
+            <defs>
+              <marker
+                id="board-arrow"
+                viewBox="0 0 10 10"
+                refX="9"
+                refY="5"
+                markerWidth="8"
+                markerHeight="8"
+                orient="auto-start-reverse"
+                markerUnits="userSpaceOnUse"
+              >
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#a78bfa" />
+              </marker>
+            </defs>
+            {board.connections.map((connection) => {
+              const from = cardById.get(connection.fromCardId)
+              const to = cardById.get(connection.toCardId)
+              if (!from || !to) return null
+              const x1 = from.x + CARD_WIDTH
+              const y1 = from.y + CARD_HEIGHT / 2
+              const x2 = to.x
+              const y2 = to.y + CARD_HEIGHT / 2
+              const bend = Math.max(40, Math.abs(x2 - x1) * 0.45)
+              const path = `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`
+              const isSelected =
+                selected?.type === 'connection' &&
+                selected.id === connection.id
+              return (
+                <g key={connection.id}>
+                  <path
+                    className="board-connection-hit"
+                    d={path}
+                    onPointerDown={(event) => {
+                      event.stopPropagation()
+                      setSelected({
+                        type: 'connection',
+                        id: connection.id,
+                      })
+                    }}
+                  />
+                  <path
+                    className={`board-connection${
+                      isSelected ? ' selected' : ''
+                    }`}
+                    d={path}
+                    markerEnd="url(#board-arrow)"
+                  />
+                </g>
+              )
+            })}
+          </svg>
+
+          {board.cards.map((card) => {
+            const shot = shotById.get(card.shotId)
+            if (!shot) return null
+            const index = shotIndexById.get(shot.id) ?? 0
+            const isSelected =
+              selected?.type === 'card' && selected.id === card.id
+            const isLinkSource = linkSourceId === card.id
+            return (
+              <div
+                key={card.id}
+                data-card-id={card.id}
+                className={`board-card${
+                  isSelected ? ' selected' : ''
+                }${isLinkSource ? ' link-source' : ''}`}
+                style={{
+                  left: card.x,
+                  top: card.y,
+                  width: CARD_WIDTH,
+                  height: CARD_HEIGHT,
+                }}
+                onDoubleClick={(event) => {
+                  event.stopPropagation()
+                  onOpenShot(shot.id)
+                }}
+              >
+                <div className="board-card-frame">
+                  {shot.representativeFramePath ? (
+                    <img
+                      src={mediaUrl(shot.representativeFramePath)}
+                      alt=""
+                      draggable={false}
+                    />
+                  ) : (
+                    <div className="board-card-empty">无代表帧</div>
+                  )}
+                </div>
+                <div className="board-card-meta">
+                  <div className="board-card-row">
+                    <span className="board-card-index">
+                      镜 {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <span className="board-card-tc">
+                      {formatTimecode(shot.startFrame, rate)}
+                    </span>
+                  </div>
+                  <div className="board-card-row">
+                    <span>
+                      {[shot.shotSize, shot.movement]
+                        .filter(Boolean)
+                        .join(' · ') || '未标'}
+                    </span>
+                    <span>
+                      {shot.endFrame - shot.startFrame} 帧
+                    </span>
+                  </div>
+                  {shot.note ? (
+                    <div className="board-card-note">
+                      {shot.note}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )
+          })}
+
+          {board.annotations.map((annotation) => {
+            const isSelected =
+              selected?.type === 'annotation' &&
+              selected.id === annotation.id
+            return (
+              <div
+                key={annotation.id}
+                data-annotation-id={annotation.id}
+                className={`board-annotation${
+                  isSelected ? ' selected' : ''
+                }`}
+                style={{
+                  left: annotation.x,
+                  top: annotation.y,
+                  borderColor: annotation.color,
+                }}
+                onDoubleClick={(event) => {
+                  event.stopPropagation()
+                  handleEditAnnotation(annotation)
+                }}
+              >
+                {annotation.text}
+              </div>
+            )
+          })}
+        </div>
+
+        {board.cards.length === 0 ? (
+          <div className="board-empty">
+            <strong>还没有镜头卡片</strong>
+            <span>
+              回到拉片台自动切镜，或点击「补全卡片」。
+            </span>
+          </div>
+        ) : null}
+
+        {linkMode ? (
+          <div className="board-link-hint">
+            连线模式：
+            {linkSourceId ? '选择终点' : '选择起点'}
+            · Esc 退出
+          </div>
+        ) : null}
+
+        <div className="board-hint">
+          拖动卡片 · 滚轮缩放 · 拖动空白平移 · 双击卡片回拉片台
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,6 +1,7 @@
 const { app, net } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
 
 const OWNER = 'JiuZhang-9'
@@ -85,6 +86,16 @@ async function streamToFile(response, destination, onProgress) {
   return received
 }
 
+function sha256File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256')
+    const stream = fs.createReadStream(filePath)
+    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('end', () => resolve(hash.digest('hex')))
+    stream.on('error', reject)
+  })
+}
+
 async function checkForUpdates(onStatus) {
   onStatus({ state: 'checking' })
 
@@ -144,6 +155,18 @@ async function checkForUpdates(onStatus) {
   if (asset.size && stats.size !== asset.size) {
     await fs.promises.rm(destination, { force: true })
     throw new Error('更新包大小校验失败。')
+  }
+
+  const expectedDigest = String(asset.digest || '')
+    .replace(/^sha256:/i, '')
+    .trim()
+    .toLowerCase()
+  if (expectedDigest) {
+    const actualDigest = await sha256File(destination)
+    if (actualDigest !== expectedDigest) {
+      await fs.promises.rm(destination, { force: true })
+      throw new Error('更新包完整性校验失败。')
+    }
   }
 
   pendingInstallerPath = destination

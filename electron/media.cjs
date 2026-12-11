@@ -2,6 +2,7 @@ const { app } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
+const { parseFrameRate } = require('./timecode.cjs')
 
 function ffmpegPath() {
   if (app.isPackaged) {
@@ -57,17 +58,6 @@ function run(binary, args, { timeout = 10 * 60 * 1000 } = {}) {
   })
 }
 
-function parseFrameRate(value) {
-  if (typeof value !== 'string') return 24
-  const [numerator, denominator] = value.split('/').map((part) => Number(part))
-  if (numerator > 0 && denominator > 0) {
-    const fps = numerator / denominator
-    if (Number.isFinite(fps) && fps > 0) return Math.min(120, Math.max(1, fps))
-  }
-  const fallback = Number(value)
-  return Number.isFinite(fallback) && fallback > 0 ? fallback : 24
-}
-
 async function probeVideo(filePath) {
   const { stdout } = await run(ffprobePath(), [
     '-v', 'error',
@@ -83,13 +73,17 @@ async function probeVideo(filePath) {
 
   const audio = (data.streams || []).find((stream) => stream.codec_type === 'audio')
   const duration = Number(data.format?.duration || video.duration || 0)
+  const rate = parseFrameRate(video.r_frame_rate || video.avg_frame_rate)
 
   return {
     duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
     width: Number(video.width) || 0,
     height: Number(video.height) || 0,
-    fps: parseFrameRate(video.r_frame_rate || video.avg_frame_rate),
+    fps: rate.fps,
+    fpsNum: rate.num,
+    fpsDen: rate.den,
     videoCodec: String(video.codec_name || ''),
+    audioCodec: String(audio?.codec_name || ''),
     container: String(data.format?.format_name || ''),
     hasAudio: Boolean(audio),
   }

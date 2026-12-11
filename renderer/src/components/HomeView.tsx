@@ -5,6 +5,8 @@ type HomeViewProps = {
   recentProjects: RecentProject[]
   busy: boolean
   onNewProject: () => void
+  onNewProjectTo: () => void
+  onCreateSample: () => void
   onOpenProject: () => void
   onOpenRecent: (project: RecentProject) => void
   onRemoveRecent: (id: string) => void
@@ -80,6 +82,8 @@ export default function HomeView({
   recentProjects,
   busy,
   onNewProject,
+  onNewProjectTo,
+  onCreateSample,
   onOpenProject,
   onOpenRecent,
   onRemoveRecent,
@@ -97,7 +101,7 @@ export default function HomeView({
           </h1>
           <p className="hero-lead">
             CineBoard 是一个本地优先的拉片与分镜工作台。导入影片，自动切镜，
-            在无限画布上整理镜头、连线叙事，再导出分镜图与 PPT。
+            手动修正切点，整理镜头笔记，再导出镜头表与分镜 PDF。
           </p>
 
           <div className="hero-actions">
@@ -108,16 +112,35 @@ export default function HomeView({
             <button type="button" className="secondary-button" onClick={onOpenProject} disabled={busy}>
               打开项目
             </button>
-            <button type="button" className="ghost-button" disabled title="下一版接入">
-              图片故事板 · 即将支持
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={onNewProjectTo}
+              disabled={busy}
+              title="选择工程保存位置"
+            >
+              新建到…
+            </button>
+            <button
+              type="button"
+              className="ghost-button sample-button"
+              onClick={onCreateSample}
+              disabled={busy}
+              title="生成 30 秒六镜头示例，自动完成切镜与代表帧"
+            >
+              载入示例
             </button>
           </div>
 
           <div className="hero-hints">
             <span>本地处理</span>
             <span>无需联网</span>
-            <span>自动更新</span>
+            <span>工程可移动</span>
           </div>
+          <p className="hero-test-hint">
+            第一次用？点「载入示例」，不需要准备影片也能走完
+            切镜 → 标注 → 导出 全流程。
+          </p>
         </div>
 
         <BoardPreview />
@@ -200,7 +223,7 @@ export default function HomeView({
         <article>
           <span className="feature-index">03</span>
           <h3>一键导出</h3>
-          <p>分镜图、总览 PDF、PPTX 与时间线，交给下一环节。</p>
+          <p>镜头表 CSV 与分镜 PDF，直接交给下一环节。</p>
         </article>
       </section>
     </main>

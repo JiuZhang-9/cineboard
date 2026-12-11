@@ -318,6 +318,25 @@ button:focus-visible {
   font-weight: 500;
 }
 
+.ghost-button.sample-button {
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.35);
+  background: rgba(139, 92, 246, 0.07);
+}
+
+.ghost-button.sample-button:hover:not(:disabled) {
+  border-color: rgba(139, 92, 246, 0.62);
+  background: rgba(139, 92, 246, 0.14);
+  color: #ede9fe;
+}
+
+.hero-test-hint {
+  margin: 12px 0 0;
+  color: #7c7c88;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
 .hero-hints {
   display: flex;
   align-items: center;

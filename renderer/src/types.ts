@@ -5,7 +5,10 @@ export type ProjectMedia = {
   width: number
   height: number
   fps: number
+  fpsNum: number
+  fpsDen: number
   hasAudio: boolean
+  audioCodec: string
   videoCodec: string
   container: string
   thumbnailPath: string | null
@@ -16,14 +19,61 @@ export type ProjectMedia = {
 
 export type Shot = {
   id: string
-  start: number
-  end: number
-  representativeTime: number
+  startFrame: number
+  endFrame: number
+  representativeFrame: number
+  representativeFramePath: string | null
+  shotSize: string
+  movement: string
+  dialogue: string
+  tags: string
   note: string
 }
 
+export type BoardCard = {
+  id: string
+  shotId: string
+  x: number
+  y: number
+}
+
+export type BoardGroup = {
+  id: string
+  title: string
+  color: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type BoardConnection = {
+  id: string
+  fromCardId: string
+  toCardId: string
+  label: string
+}
+
+export type BoardAnnotation = {
+  id: string
+  x: number
+  y: number
+  text: string
+  color: string
+}
+
+export type Board = {
+  cards: BoardCard[]
+  groups: BoardGroup[]
+  connections: BoardConnection[]
+  annotations: BoardAnnotation[]
+  zoom: number
+  panX: number
+  panY: number
+}
+
 export type Project = {
-  version: number
+  schemaVersion: number
   id: string
   name: string
   dir: string
@@ -31,6 +81,7 @@ export type Project = {
   updatedAt: number
   media: ProjectMedia
   shots: Shot[]
+  board: Board
 }
 
 export type RecentProject = {
