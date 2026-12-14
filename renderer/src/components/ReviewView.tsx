@@ -1,4 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowsInLineHorizontal,
+  ArrowUUpLeft,
+  ArrowUUpRight,
+  Camera,
+  CornersOut,
+  Export,
+  MagicWand,
+  Question,
+  Scissors,
+} from '@phosphor-icons/react'
+import AiDialog from './AiDialog'
+import ExportDialog from './ExportDialog'
 import Timeline from './Timeline'
 import { mediaUrl } from '../media'
 import {
@@ -17,15 +31,28 @@ import {
   normalizeRate,
   secondsToFrame,
 } from '../timecode'
-import type { Project, Shot } from '../types'
+import {
+  pushHistory,
+  redoHistory,
+  resetHistory,
+  subscribeHistory,
+  undoHistory,
+} from '../history-store'
+import type { Project, ReviewIntent, Shot } from '../types'
 
 type ReviewViewProps = {
   project: Project
   focusShotId?: string | null
-  onOpenBoard: () => void
-  onChange: (project: Project) => void
+  onSave: (project: Project, immediate?: boolean) => void
+  onFlush: () => Promise<boolean>
   onBack: () => void
+  onRelinkOriginal: () => void
   onNotice: (message: string) => void
+  onOpenHelp: () => void
+  overlayOpen?: boolean
+  intent?: ReviewIntent | null
+  onIntentHandled?: () => void
+  onExported?: () => void
 }
 
 const DEFAULT_THRESHOLD = 0.3
@@ -50,19 +77,22 @@ function shotLabel(index: number): string {
 export default function ReviewView({
   project,
   focusShotId,
-  onOpenBoard,
-  onChange,
+  onSave,
+  onFlush,
   onBack,
+  onRelinkOriginal,
   onNotice,
+  onOpenHelp,
+  overlayOpen = false,
+  intent = null,
+  onIntentHandled,
+  onExported,
 }: ReviewViewProps) {
   const api = window.cineboardApi
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const saveTimerRef = useRef<number | null>(null)
-  const pendingProjectRef = useRef<Project | null>(null)
-  const saveSeqRef = useRef(0)
+  const inspectorRef = useRef<HTMLElement | null>(null)
+  const repButtonRef = useRef<HTMLButtonElement | null>(null)
   const projectRef = useRef(project)
-  const undoRef = useRef<Shot[][]>([])
-  const redoRef = useRef<Shot[][]>([])
   const mountedRef = useRef(true)
 
   const [historyState, setHistoryState] = useState({ undo: 0, redo: 0 })
@@ -97,10 +127,19 @@ export default function ReviewView({
   const [busy, setBusy] = useState<string | null>(null)
   const [focusMode, setFocusMode] = useState(false)
   const [query, setQuery] = useState('')
-  const [helpOpen, setHelpOpen] = useState(false)
-  const [saveState, setSaveState] = useState<
-    'saved' | 'saving' | 'dirty'
-  >('saved')
+  const [pulse, setPulse] = useState<'inspector' | 'representative' | null>(null)
+  const pulseTimerRef = useRef<number | null>(null)
+  const handledIntentRef = useRef(0)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [exportFormats, setExportFormats] = useState<CineBoardExportFormats>({
+    csv: true,
+    pdf: true,
+    pptx: true,
+    xlsx: true,
+    fcp7: true,
+    fcpxml: true,
+  })
+  const [aiOpen, setAiOpen] = useState(false)
 
   const selectedShot = useMemo(
     () => shots.find((shot) => shot.id === selectedShotId) ?? null,
@@ -129,92 +168,21 @@ export default function ReviewView({
   }, [project])
 
   useEffect(() => {
+    const unsubscribe = subscribeHistory(setHistoryState)
     return () => {
       mountedRef.current = false
+      unsubscribe()
     }
   }, [])
 
-  const bumpHistory = useCallback(() => {
-    setHistoryState({
-      undo: undoRef.current.length,
-      redo: redoRef.current.length,
-    })
-  }, [])
-
-  const savePending = useCallback(async (): Promise<boolean> => {
-    const target = pendingProjectRef.current
-    if (!target || !api) return true
-
-    const sequence = ++saveSeqRef.current
-    if (mountedRef.current) setSaveState('saving')
-
-    try {
-      await api.saveProject(target)
-      if (!mountedRef.current) return true
-      if (sequence !== saveSeqRef.current) return true
-
-      if (pendingProjectRef.current === target) {
-        pendingProjectRef.current = null
-        setSaveState('saved')
-      } else {
-        setSaveState('dirty')
-      }
-      return true
-    } catch (error) {
-      if (mountedRef.current && sequence === saveSeqRef.current) {
-        setSaveState('dirty')
-        onNotice(
-          error instanceof Error ? error.message : '工程保存失败。',
-        )
-      }
-      return false
-    }
-  }, [api, onNotice])
+  const flushPending = useCallback(() => onFlush(), [onFlush])
 
   const persist = useCallback(
     (next: Project, immediate = false) => {
-      onChange(next)
-      pendingProjectRef.current = next
-      setSaveState('dirty')
-
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-      }
-
-      if (immediate) {
-        void savePending()
-        return
-      }
-
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null
-        void savePending()
-      }, SAVE_DELAY_MS)
+      onSave(next, immediate)
     },
-    [onChange, savePending],
+    [onSave],
   )
-
-  const flushPending = useCallback(async (): Promise<boolean> => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    return savePending()
-  }, [savePending])
-
-  useEffect(() => {
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current)
-      }
-      const pending = pendingProjectRef.current
-      if (pending && api) {
-        void api.saveProject(pending)
-        pendingProjectRef.current = null
-      }
-    }
-  }, [api])
 
   const seekToFrame = useCallback(
     (frame: number) => {
@@ -245,11 +213,16 @@ export default function ReviewView({
     setCurrentFrame(Math.max(0, frame))
   }, [durationFrames, rate])
 
+  const frameFromVideo = useCallback(() => {
+    const video = videoRef.current
+    const frame = secondsToFrame(video?.currentTime ?? 0, rate)
+    const safeFrame = Math.min(Math.max(0, frame), Math.max(0, durationFrames - 1))
+    setCurrentFrame(safeFrame)
+    return safeFrame
+  }, [durationFrames, rate])
+
   useEffect(() => {
-    undoRef.current = []
-    redoRef.current = []
-    bumpHistory()
-    setSaveState('saved')
+    resetHistory(project.id)
 
     const first =
       (focusShotId
@@ -335,9 +308,7 @@ export default function ReviewView({
     ) => {
       const current = projectRef.current
       if (options.history !== false) {
-        undoRef.current.push(current.shots)
-        if (undoRef.current.length > 80) undoRef.current.shift()
-        redoRef.current = []
+        pushHistory(current)
       }
 
       persist(
@@ -347,59 +318,56 @@ export default function ReviewView({
       if (options.selectId !== undefined) {
         setSelectedShotId(options.selectId)
       }
-      bumpHistory()
     },
-    [persist, bumpHistory],
+    [persist],
   )
 
   const undo = useCallback(() => {
-    const previous = undoRef.current.pop()
-    if (!previous) return
-
     const current = projectRef.current
-    redoRef.current.push(current.shots)
-    persist({ ...current, shots: previous }, true)
+    const previous = undoHistory(current)
+    if (!previous) return
+    persist(previous, true)
 
     if (
       selectedShotId &&
-      !previous.some((shot) => shot.id === selectedShotId)
+      !previous.shots.some((shot) => shot.id === selectedShotId)
     ) {
       const target =
-        findShotAtFrame(previous, currentFrame) ?? previous[0] ?? null
+        findShotAtFrame(previous.shots, currentFrame) ??
+        previous.shots[0] ??
+        null
       setSelectedShotId(target?.id ?? null)
     }
-    bumpHistory()
-  }, [persist, bumpHistory, selectedShotId, currentFrame])
+  }, [persist, selectedShotId, currentFrame])
 
   const redo = useCallback(() => {
-    const nextShots = redoRef.current.pop()
-    if (!nextShots) return
-
     const current = projectRef.current
-    undoRef.current.push(current.shots)
-    persist({ ...current, shots: nextShots }, true)
+    const next = redoHistory(current)
+    if (!next) return
+    persist(next, true)
 
     if (
       selectedShotId &&
-      !nextShots.some((shot) => shot.id === selectedShotId)
+      !next.shots.some((shot) => shot.id === selectedShotId)
     ) {
       const target =
-        findShotAtFrame(nextShots, currentFrame) ?? nextShots[0] ?? null
+        findShotAtFrame(next.shots, currentFrame) ?? next.shots[0] ?? null
       setSelectedShotId(target?.id ?? null)
     }
-    bumpHistory()
-  }, [persist, bumpHistory, selectedShotId, currentFrame])
+  }, [persist, selectedShotId, currentFrame])
 
   const handleSplit = useCallback(() => {
     if (busy) return
-    const result = splitShotAtFrame(projectRef.current.shots, currentFrame)
+    videoRef.current?.pause()
+    const frame = frameFromVideo()
+    const result = splitShotAtFrame(projectRef.current.shots, frame)
     if (!result.selectedId) {
       onNotice('播放头需要位于某个镜头内部才能分割。')
       return
     }
     applyShots(result.shots, { selectId: result.selectedId })
-    onNotice(`已在 ${formatTimecode(currentFrame, rate)} 分割镜头。`)
-  }, [applyShots, busy, currentFrame, onNotice, rate])
+    onNotice(`已在 ${formatTimecode(frame, rate)} 分割镜头。`)
+  }, [applyShots, busy, frameFromVideo, onNotice, rate])
 
   const handleMerge = useCallback(() => {
     if (busy) return
@@ -445,13 +413,7 @@ export default function ReviewView({
         return
       }
 
-      if (helpOpen) {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          setHelpOpen(false)
-        }
-        return
-      }
+      if (overlayOpen) return
 
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault()
@@ -528,7 +490,7 @@ export default function ReviewView({
     flushPending,
     handleMerge,
     handleSplit,
-    helpOpen,
+    overlayOpen,
     jumpShot,
     redo,
     stepFrame,
@@ -541,7 +503,7 @@ export default function ReviewView({
     if (
       shots.length > 0 &&
       !window.confirm(
-        '重新分析会覆盖现有切点（手动修改、笔记与代表帧会按起始帧/重叠尽量保留）。继续吗？',
+        '重新分析会覆盖现有切点。镜头笔记、代表帧和分镜墙卡片/连线会按时间重叠尽量迁移到新镜头；请先确认当前修改已保存。继续吗？',
       )
     ) {
       return
@@ -556,17 +518,15 @@ export default function ReviewView({
       }
 
       const next = await api.analyzeShots(project.dir, threshold)
-      undoRef.current = []
-      redoRef.current = []
-      bumpHistory()
-      onChange(next)
-      setSaveState('saved')
-      pendingProjectRef.current = null
+      pushHistory(projectRef.current)
+      onSave(next, true)
 
       const first = next.shots[0]
       setSelectedShotId(first?.id ?? null)
       seekToFrame(first?.startFrame ?? 0)
-      onNotice(`已生成 ${next.shots.length} 个镜头。`)
+      onNotice(
+        `已生成 ${next.shots.length} 个镜头。接下来：逐个标注镜头并设置代表帧。`,
+      )
     } catch (error) {
       onNotice(
         error instanceof Error ? error.message : '自动切镜失败。',
@@ -578,11 +538,13 @@ export default function ReviewView({
 
   const handleCapture = async () => {
     if (!api || busy) return
+    videoRef.current?.pause()
+    const frame = frameFromVideo()
     setBusy('正在截取当前帧…')
     try {
       const result = await api.captureFrame(
         project.dir,
-        frameToSeekSeconds(currentFrame, rate),
+        frameToSeekSeconds(frame, rate),
       )
       onNotice(`已保存当前帧：${result.path}`)
     } catch (error) {
@@ -592,13 +554,28 @@ export default function ReviewView({
     }
   }
 
+  const openAiPanel = async () => {
+    if (!selectedShot || busy) return
+    const saved = await flushPending()
+    if (!saved) {
+      onNotice('当前修改未能保存，已取消 AI 分析。')
+      return
+    }
+    setAiOpen(true)
+  }
+
   const handleSetRepresentative = async () => {
     if (!api || busy || !selectedShot) return
-    const frame =
-      currentFrame >= selectedShot.startFrame &&
-      currentFrame < selectedShot.endFrame
-        ? currentFrame
-        : selectedShot.representativeFrame
+    const video = videoRef.current
+    video?.pause()
+    const frame = secondsToFrame(video?.currentTime ?? 0, rate)
+    if (
+      frame < selectedShot.startFrame ||
+      frame >= selectedShot.endFrame
+    ) {
+      onNotice('请先把播放头移到所选镜头内部，再设置代表帧。')
+      return
+    }
 
     setBusy('正在保存代表帧…')
     try {
@@ -613,13 +590,8 @@ export default function ReviewView({
         selectedShot.id,
         frame,
       )
-      undoRef.current.push(projectRef.current.shots)
-      if (undoRef.current.length > 80) undoRef.current.shift()
-      redoRef.current = []
-      bumpHistory()
-      onChange(next)
-      setSaveState('saved')
-      pendingProjectRef.current = null
+      pushHistory(projectRef.current)
+      onSave(next, true)
       onNotice(`已将 ${formatTimecode(frame, rate)} 设为代表帧。`)
     } catch (error) {
       onNotice(
@@ -630,24 +602,35 @@ export default function ReviewView({
     }
   }
 
-  const handleExport = async () => {
-    if (!api || busy) return
+  const handleExport = () => {
     if (shots.length === 0) {
       onNotice('还没有镜头可以导出。')
       return
     }
+    setExportOpen(true)
+  }
 
-    setBusy('正在导出镜头表与分镜 PDF…')
+  const runExport = async () => {
+    if (!api || busy) return
+    setBusy('正在导出工程…')
     try {
       const saved = await flushPending()
       if (!saved) {
         onNotice('当前修改未能保存，已取消导出。')
         return
       }
-      const result = await api.exportProject(project.dir)
-      onNotice(
-        `已导出 ${result.shots} 个镜头：镜头表 + 分镜 PDF。`,
-      )
+      const result = await api.exportProject(project.dir, exportFormats)
+      const files = [
+        result.csvPath,
+        result.pdfPath,
+        result.pptxPath,
+        result.xlsxPath,
+        result.fcp7Path,
+        result.fcpxmlPath,
+      ].filter(Boolean)
+      onNotice(`已导出 ${result.shots} 个镜头，共 ${files.length} 个文件。`)
+      setExportOpen(false)
+      onExported?.()
     } catch (error) {
       onNotice(error instanceof Error ? error.message : '导出失败。')
     } finally {
@@ -683,13 +666,6 @@ export default function ReviewView({
   }
 
   const handleBack = () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    const pending = pendingProjectRef.current
-    pendingProjectRef.current = null
-    if (pending && api) void api.saveProject(pending)
     onBack()
   }
 
@@ -709,6 +685,65 @@ export default function ReviewView({
     return project.media.filmstripPaths[index]
   }
 
+  const pulseTarget = useCallback(
+    (target: 'inspector' | 'representative') => {
+      setPulse(target)
+      if (target === 'representative') {
+        repButtonRef.current?.scrollIntoView({
+          block: 'center',
+          inline: 'nearest',
+        })
+      } else {
+        inspectorRef.current?.scrollTo({ top: 0 })
+      }
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current)
+      }
+      pulseTimerRef.current = window.setTimeout(() => setPulse(null), 2600)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current !== null) {
+        window.clearTimeout(pulseTimerRef.current)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!intent || intent.nonce === handledIntentRef.current) return
+    handledIntentRef.current = intent.nonce
+
+    if (intent.type === 'analyze') {
+      if (shots.length === 0) void handleAnalyze()
+    } else if (intent.type === 'open-export') {
+      if (shots.length > 0) setExportOpen(true)
+      else onNotice('还没有镜头可以导出。')
+    } else if (intent.type === 'focus-shot') {
+      const index = shots.findIndex((shot) => shot.id === intent.shotId)
+      const shot = index >= 0 ? shots[index] : shots[0]
+      if (shot) {
+        const label = String(shots.indexOf(shot) + 1).padStart(2, '0')
+        setSelectedShotId(shot.id)
+        if (intent.highlight === 'representative') {
+          seekToFrame(shot.representativeFrame)
+          onNotice(
+            `已定位到镜头 #${label}：把播放头停在想要的画面，然后点「用当前帧作代表帧」。`,
+          )
+          pulseTarget('representative')
+        } else {
+          seekToFrame(shot.startFrame)
+          pulseTarget('inspector')
+        }
+      }
+    }
+    onIntentHandled?.()
+    // handleAnalyze 每次渲染都会重建，这里用 nonce 保证同一请求只处理一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intent, shots, seekToFrame, onNotice, onIntentHandled, pulseTarget])
+
   return (
     <div className={`review-view${focusMode ? ' focus-mode' : ''}`}>
       <header className="workspace-header">
@@ -718,9 +753,11 @@ export default function ReviewView({
             className="back-button"
             onClick={handleBack}
           >
-            ← 主页
+            <ArrowLeft size={13} weight="regular" />
+            项目库
           </button>
           <div className="workspace-title">
+            <span className="workspace-kicker">SHOT REVIEW / 01</span>
             <strong>{project.name}</strong>
             <span>
               {project.media.width}×{project.media.height} ·{' '}
@@ -731,23 +768,16 @@ export default function ReviewView({
         </div>
 
         <div className="workspace-actions">
-          <span className={`save-indicator ${saveState}`}>
-            {saveState === 'saving'
-              ? '保存中…'
-              : saveState === 'dirty'
-                ? '未保存'
-                : '已保存'}
-          </span>
-
-          <div className="edit-actions">
+          <div className="action-group" data-tour="cut-tools">
             <button
               type="button"
               className="icon-action"
               onClick={undo}
               disabled={historyState.undo === 0}
               title="撤销 (Ctrl+Z)"
+              aria-label="撤销"
             >
-              ↶
+              <ArrowUUpLeft size={14} weight="regular" />
             </button>
             <button
               type="button"
@@ -755,8 +785,9 @@ export default function ReviewView({
               onClick={redo}
               disabled={historyState.redo === 0}
               title="重做 (Ctrl+Shift+Z)"
+              aria-label="重做"
             >
-              ↷
+              <ArrowUUpRight size={14} weight="regular" />
             </button>
             <button
               type="button"
@@ -765,6 +796,7 @@ export default function ReviewView({
               disabled={Boolean(busy)}
               title="在播放头分割镜头 (S)"
             >
+              <Scissors size={13} weight="regular" />
               分割
             </button>
             <button
@@ -774,79 +806,92 @@ export default function ReviewView({
               disabled={Boolean(busy) || shots.length < 2}
               title="与相邻镜头合并 (M)"
             >
+              <ArrowsInLineHorizontal size={13} weight="regular" />
               合并
             </button>
           </div>
 
           <label className="threshold-field">
-            <span>切点灵敏度</span>
+            <span>切点</span>
             <select
               value={threshold}
               onChange={(event) =>
                 setThreshold(Number(event.target.value))
               }
             >
-              <option value={0.2}>高（更多切点）</option>
+              <option value={0.2}>高</option>
               <option value={0.3}>标准</option>
-              <option value={0.4}>低（更少切点）</option>
+              <option value={0.4}>低</option>
             </select>
           </label>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={handleAnalyze}
-            disabled={Boolean(busy)}
-            title="自动分析镜头切点"
-          >
-            自动切镜
-          </button>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={handleCapture}
-            disabled={Boolean(busy)}
-            title="截取当前帧到工程 captures 目录"
-          >
-            截帧
-          </button>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={onOpenBoard}
-            title="打开分镜墙"
-          >
-            分镜墙
-          </button>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={handleExport}
-            disabled={Boolean(busy) || shots.length === 0}
-            title="导出镜头表 CSV 与分镜 PDF"
-          >
-            导出
-          </button>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={() => setHelpOpen(true)}
-            title="使用说明与快捷键"
-          >
-            帮助
-          </button>
-          <button
-            type="button"
-            className="secondary-button compact"
-            onClick={() => setFocusMode((value) => !value)}
-            title="全屏专注模式（Esc 退出）"
-          >
-            {focusMode ? '退出' : '专注'}
-          </button>
+          <div className="action-group">
+            <button
+              type="button"
+              className="secondary-button compact"
+              onClick={handleAnalyze}
+              disabled={Boolean(busy)}
+              title="自动分析镜头切点"
+            >
+              <MagicWand size={13} weight="regular" />
+              自动切镜
+            </button>
+            <button
+              type="button"
+              className="icon-action"
+              onClick={handleCapture}
+              disabled={Boolean(busy)}
+              title="截取当前帧到工程 captures 目录"
+              aria-label="截取当前帧"
+            >
+              <Camera size={14} weight="regular" />
+            </button>
+          </div>
+
+          <div className="action-group action-group-end">
+            <button
+              type="button"
+              className="primary-button compact"
+              data-tour="export-button"
+              onClick={handleExport}
+              disabled={Boolean(busy) || shots.length === 0}
+              title="导出镜头表、分镜文件与剪辑软件交换格式"
+            >
+              <Export size={13} weight="regular" />
+              导出
+            </button>
+            <button
+              type="button"
+              className="icon-action"
+              onClick={onOpenHelp}
+              title="使用说明与快捷键"
+              aria-label="帮助"
+            >
+              <Question size={14} weight="regular" />
+            </button>
+            <button
+              type="button"
+              className={`icon-action${focusMode ? ' is-active' : ''}`}
+              onClick={() => setFocusMode((value) => !value)}
+              title="全屏专注模式（Esc 退出）"
+              aria-label={focusMode ? '退出专注模式' : '进入专注模式'}
+            >
+              <CornersOut size={14} weight="regular" />
+            </button>
+          </div>
         </div>
       </header>
 
+      {project.originalMissing ? (
+        <div className="media-warning" role="status">
+          <span>原片文件已丢失，当前截帧和代表帧会退回使用代理。请重新定位原片以获得最佳画质。</span>
+          <button type="button" onClick={onRelinkOriginal} disabled={Boolean(busy)}>
+            重新定位原片
+          </button>
+        </div>
+      ) : null}
+
       <div className="review-body">
-        <aside className="shot-list">
+        <aside className="shot-list" data-tour="shot-list">
           <div className="panel-heading">
             <strong>镜头列表</strong>
             <span>
@@ -936,7 +981,7 @@ export default function ReviewView({
           )}
         </aside>
 
-        <section className="player-panel">
+        <section className="player-panel" data-tour="player">
           <div className="video-stage">
             <video
               ref={videoRef}
@@ -1022,13 +1067,20 @@ export default function ReviewView({
               {formatTimecode(currentFrame, rate)} /{' '}
               {formatTimecode(durationFrames, rate)}
             </span>
-            <span className="shortcut-hint">
-              空格播放 · ←/→ 逐帧 · S 分割 · M 合并 · Ctrl+Z 撤销
+            <span
+              className="shortcut-hint"
+              title="空格播放 · ←/→ 逐帧 · S 分割 · M 合并 · Ctrl+Z 撤销"
+            >
+              S 分割 · M 合并
             </span>
           </div>
         </section>
 
-        <aside className="inspector">
+        <aside
+          ref={inspectorRef}
+          className={`inspector${pulse === 'inspector' ? ' pulse-panel' : ''}`}
+          data-tour="inspector"
+        >
           <div className="panel-heading">
             <strong>镜头信息</strong>
             <span>
@@ -1149,6 +1201,15 @@ export default function ReviewView({
               <div className="inspector-actions">
                 <button
                   type="button"
+                  className="ai-button"
+                  onClick={() => void openAiPanel()}
+                  disabled={!selectedShot.representativeFramePath}
+                  title="用本机视觉模型辅助标注当前镜头"
+                >
+                  AI 分析
+                </button>
+                <button
+                  type="button"
                   onClick={() =>
                     seekToFrame(selectedShot.representativeFrame)
                   }
@@ -1163,7 +1224,11 @@ export default function ReviewView({
                 </button>
                 <button
                   type="button"
-                  className="wide"
+                  ref={repButtonRef}
+                  data-tour="rep-button"
+                  className={`wide${
+                    pulse === 'representative' ? ' pulse-ring' : ''
+                  }`}
                   onClick={handleSetRepresentative}
                   disabled={Boolean(busy)}
                   title="把播放头当前帧截取为该镜头的代表帧"
@@ -1238,74 +1303,25 @@ export default function ReviewView({
         </div>
       ) : null}
 
-      {helpOpen ? (
-        <div
-          className="help-overlay"
-          onClick={() => setHelpOpen(false)}
-        >
-          <div
-            className="help-card"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="help-head">
-              <h2>怎么用 CineBoard</h2>
-              <button
-                type="button"
-                onClick={() => setHelpOpen(false)}
-                title="关闭"
-              >
-                ×
-              </button>
-            </div>
+      {exportOpen ? (
+        <ExportDialog
+          formats={exportFormats}
+          busy={Boolean(busy)}
+          onChange={setExportFormats}
+          onClose={() => setExportOpen(false)}
+          onExport={() => void runExport()}
+        />
+      ) : null}
 
-            <ol className="help-steps">
-              <li>
-                没有素材？回主页点「载入示例」，会生成 30 秒六镜头示例，
-                并自动完成切镜与代表帧。
-              </li>
-              <li>空格播放，←/→ 逐帧，Shift 一次 10 帧，J/K/L 跳镜头。</li>
-              <li>
-                播放头停在镜头内部按 S 分割；选中镜头按 M 与相邻合并；
-                时间线上拖动切点微调；Ctrl+Z 撤销。
-              </li>
-              <li>
-                选中镜头，标景别/运镜，填台词和标签；把播放头移到想要的
-                画面后点「用当前帧作代表帧」。
-              </li>
-              <li>
-                点「分镜墙」：拖动卡片、滚轮缩放、拖动空白平移；用
-                「新建场景组」「连线」「批注」整理，双击卡片回到对应镜头。
-              </li>
-              <li>
-                点「导出」生成镜头表 CSV 与分镜 PDF，完成后可直接打开
-                导出文件夹。
-              </li>
-            </ol>
-
-            <h3>快捷键</h3>
-            <div className="help-keys">
-              <span><kbd>空格</kbd>播放 / 暂停</span>
-              <span><kbd>←</kbd><kbd>→</kbd>逐帧</span>
-              <span><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd>10 帧</span>
-              <span><kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd>上/播放/下一镜</span>
-              <span><kbd>S</kbd>分割</span>
-              <span><kbd>M</kbd>合并</span>
-              <span><kbd>Ctrl</kbd>+<kbd>Z</kbd>撤销</span>
-              <span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>重做</span>
-              <span><kbd>Ctrl</kbd>+<kbd>S</kbd>立即保存</span>
-              <span><kbd>Delete</kbd>删除分镜墙选中项</span>
-              <span><kbd>Esc</kbd>退出专注 / 关闭帮助</span>
-            </div>
-
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => setHelpOpen(false)}
-            >
-              开始拉片
-            </button>
-          </div>
-        </div>
+      {aiOpen && selectedShot ? (
+        <AiDialog
+          project={project}
+          shot={selectedShot}
+          shotIndex={selectedShotIndex}
+          onClose={() => setAiOpen(false)}
+          onApply={(patch) => updateSelectedShot(patch, true)}
+          onNotice={onNotice}
+        />
       ) : null}
 
       {busy ? (

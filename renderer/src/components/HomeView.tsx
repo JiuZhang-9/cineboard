@@ -1,3 +1,13 @@
+import {
+  ArrowSquareOut,
+  ArrowUpRight,
+  FilmSlate,
+  FilmStrip,
+  FolderOpen,
+  FolderSimple,
+  PlayCircle,
+  X,
+} from '@phosphor-icons/react'
 import { mediaUrl } from '../media'
 import type { RecentProject } from '../types'
 
@@ -20,62 +30,11 @@ function formatDate(timestamp: number): string {
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
+      hour12: false,
     }).format(new Date(timestamp))
   } catch {
     return ''
   }
-}
-
-function BoardPreview() {
-  return (
-    <div className="board-preview" aria-hidden="true">
-      <div className="board-glow" />
-      <svg className="board-lines" viewBox="0 0 560 340" fill="none">
-        <path d="M126 92 C 196 92, 196 158, 266 158" />
-        <path d="M126 248 C 196 248, 196 182, 266 182" />
-        <path d="M382 158 C 424 158, 424 122, 466 122" />
-        <path d="M382 182 C 424 182, 424 218, 466 218" />
-      </svg>
-
-      <div className="preview-card card-a">
-        <span className="preview-index">01</span>
-        <div className="preview-thumb thumb-a" />
-        <div className="preview-meta">
-          <strong>建立镜头</strong>
-          <span>00:00:01:12</span>
-        </div>
-      </div>
-
-      <div className="preview-card card-b">
-        <span className="preview-index">02</span>
-        <div className="preview-thumb thumb-b" />
-        <div className="preview-meta">
-          <strong>分组</strong>
-          <span>场景 01</span>
-        </div>
-      </div>
-
-      <div className="preview-card card-c">
-        <span className="preview-index">03</span>
-        <div className="preview-thumb thumb-c" />
-        <div className="preview-meta">
-          <strong>连线</strong>
-          <span>主线 · 备选</span>
-        </div>
-      </div>
-
-      <div className="preview-card card-d">
-        <span className="preview-index">04</span>
-        <div className="preview-thumb thumb-d" />
-        <div className="preview-meta">
-          <strong>成片</strong>
-          <span>时间线</span>
-        </div>
-      </div>
-
-      <div className="board-badge">分镜墙 · 无限画布</div>
-    </div>
-  )
 }
 
 export default function HomeView({
@@ -90,141 +49,136 @@ export default function HomeView({
   onShowInFolder,
 }: HomeViewProps) {
   return (
-    <main className="main">
-      <section className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow">WINDOWS DESKTOP · LOCAL FIRST</div>
-          <h1>
-            把影片拆成镜头，
-            <br />
-            把镜头排成<span>故事</span>。
-          </h1>
-          <p className="hero-lead">
-            CineBoard 是一个本地优先的拉片与分镜工作台。导入影片，自动切镜，
-            手动修正切点，整理镜头笔记，再导出镜头表与分镜 PDF。
-          </p>
-
-          <div className="hero-actions">
-            <button type="button" className="primary-button" onClick={onNewProject} disabled={busy}>
-              <span className="button-icon">＋</span>
-              新建项目
-            </button>
-            <button type="button" className="secondary-button" onClick={onOpenProject} disabled={busy}>
-              打开项目
-            </button>
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={onNewProjectTo}
-              disabled={busy}
-              title="选择工程保存位置"
-            >
-              新建到…
-            </button>
-            <button
-              type="button"
-              className="ghost-button sample-button"
-              onClick={onCreateSample}
-              disabled={busy}
-              title="生成 30 秒六镜头示例，自动完成切镜与代表帧"
-            >
-              载入示例
-            </button>
-          </div>
-
-          <div className="hero-hints">
-            <span>本地处理</span>
-            <span>无需联网</span>
-            <span>工程可移动</span>
-          </div>
-          <p className="hero-test-hint">
-            第一次用？点「载入示例」，不需要准备影片也能走完
-            切镜 → 标注 → 导出 全流程。
-          </p>
+    <main className="home-view">
+      <header className="home-header">
+        <div className="home-heading">
+          <span className="eyebrow">PROJECT WORKBENCH / 01</span>
+          <h1>项目工作台</h1>
+          <p>从一部影片开始，完成切镜、标注、分镜与导出。所有工程和素材都留在本机。</p>
         </div>
+        <div className="home-status">
+          <span className="home-status-index">{String(recentProjects.length).padStart(2, '0')}</span>
+          <span>本地工程</span>
+        </div>
+      </header>
 
-        <BoardPreview />
+      <section className="home-actions" aria-label="开始">
+        <button type="button" className="action-card action-primary" onClick={onNewProject} disabled={busy}>
+          <span className="action-index">01</span>
+          <span className="action-icon"><FilmSlate size={22} weight="regular" /></span>
+          <span className="action-copy">
+            <strong>新建项目</strong>
+            <small>选择影片，生成代理、缩略图与镜头</small>
+          </span>
+          <ArrowUpRight className="action-arrow" size={18} weight="regular" />
+        </button>
+
+        <button type="button" className="action-card" onClick={onOpenProject} disabled={busy}>
+          <span className="action-index">02</span>
+          <span className="action-icon"><FolderOpen size={22} weight="regular" /></span>
+          <span className="action-copy">
+            <strong>打开项目</strong>
+            <small>继续已有的拉片工程</small>
+          </span>
+          <ArrowUpRight className="action-arrow" size={18} weight="regular" />
+        </button>
+
+        <button type="button" className="action-card" onClick={onCreateSample} disabled={busy}>
+          <span className="action-index">03</span>
+          <span className="action-icon"><PlayCircle size={22} weight="regular" /></span>
+          <span className="action-copy">
+            <strong>载入示例</strong>
+            <small>30 秒六镜头，直接体验完整工作流</small>
+          </span>
+          <ArrowUpRight className="action-arrow" size={18} weight="regular" />
+        </button>
       </section>
+
+      <div className="home-sub-actions">
+        <button type="button" onClick={onNewProjectTo} disabled={busy}>
+          <FilmStrip size={15} weight="regular" />
+          新建到指定文件夹
+        </button>
+        <span>支持 MP4 / MOV / MKV / MXF 等格式</span>
+      </div>
 
       <section className="recent-section">
         <div className="section-heading">
           <div>
+            <span className="eyebrow">CONTINUE</span>
             <h2>最近项目</h2>
-            <p>记录你打开过的影片工程。</p>
           </div>
-          <span className="section-count">{recentProjects.length} 个</span>
+          <span className="section-count">{recentProjects.length} 个工程</span>
         </div>
 
         {recentProjects.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">◎</div>
-            <strong>还没有项目</strong>
-            <span>点击「新建项目」选择一部影片，开始第一次拉片。</span>
+          <div className="recent-empty">
+            <div className="recent-empty-strip" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+            <div>
+              <strong>还没有工程</strong>
+              <p>新建一个项目，或从上方载入示例。示例会自动完成切镜和代表帧。</p>
+            </div>
           </div>
         ) : (
-          <div className="recent-list">
+          <div className="recent-grid">
             {recentProjects.map((project) => (
-              <div className="recent-row" key={project.id}>
+              <article className="recent-card" key={project.id}>
                 <button
                   type="button"
-                  className="recent-type project"
-                  title="打开项目"
+                  className="recent-main"
                   onClick={() => onOpenRecent(project)}
+                  title={`打开 ${project.name}`}
                 >
-                  {project.thumbnailPath ? (
-                    <img src={mediaUrl(project.thumbnailPath)} alt="" draggable={false} />
-                  ) : (
-                    '▤'
-                  )}
+                  <span className="recent-thumb">
+                    {project.thumbnailPath ? (
+                      <img src={mediaUrl(project.thumbnailPath)} alt="" draggable={false} />
+                    ) : (
+                      <FolderSimple size={24} weight="regular" />
+                    )}
+                  </span>
+                  <span className="recent-copy">
+                    <span className="recent-kicker">PROJECT / {project.shotCount} SHOTS</span>
+                    <strong>{project.name}</strong>
+                    <span className="recent-path" title={project.dir}>{project.dir}</span>
+                    <span className="recent-meta">{formatDate(project.updatedAt)} · {project.shotCount} 镜</span>
+                  </span>
                 </button>
-                <button type="button" className="recent-info as-button" onClick={() => onOpenRecent(project)}>
-                  <strong>{project.name}</strong>
-                  <span title={project.dir}>{project.dir}</span>
-                </button>
-                <div className="recent-time">
-                  {formatDate(project.updatedAt)}
-                  {project.shotCount > 0 ? ` · ${project.shotCount} 镜` : ''}
-                </div>
                 <div className="recent-actions">
                   <button
                     type="button"
                     className="icon-button"
                     title="在资源管理器中显示"
+                    aria-label="在资源管理器中显示"
                     onClick={() => onShowInFolder(project.dir)}
                   >
-                    ↗
+                    <ArrowSquareOut size={15} weight="regular" />
                   </button>
                   <button
                     type="button"
                     className="icon-button"
                     title="从列表移除"
+                    aria-label="从列表移除"
                     onClick={() => onRemoveRecent(project.id)}
                   >
-                    ×
+                    <X size={15} weight="regular" />
                   </button>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         )}
       </section>
 
-      <section className="feature-strip">
-        <article>
-          <span className="feature-index">01</span>
-          <h3>自动切镜</h3>
-          <p>导入影片后自动识别切点，支持手动分割、合并与逐帧微调。</p>
-        </article>
-        <article>
-          <span className="feature-index">02</span>
-          <h3>分镜墙</h3>
-          <p>镜头卡自由摆放，分组表达场景，连线表达叙事顺序。</p>
-        </article>
-        <article>
-          <span className="feature-index">03</span>
-          <h3>一键导出</h3>
-          <p>镜头表 CSV 与分镜 PDF，直接交给下一环节。</p>
-        </article>
+      <section className="home-facts" aria-label="工作区信息">
+        <div><strong>LOCAL</strong><span>素材不上传</span></div>
+        <div><strong>AUTO SAVE</strong><span>原子写入</span></div>
+        <div><strong>PORTABLE</strong><span>工程可移动</span></div>
+        <div><strong>1.0</strong><span>完整导出链</span></div>
       </section>
     </main>
   )

@@ -344,6 +344,46 @@ function migrateProject(raw) {
   return project
 }
 
+function mapShotIdsByOverlap(previousShots, nextShots) {
+  const previous = Array.isArray(previousShots) ? previousShots : []
+  const next = Array.isArray(nextShots) ? nextShots : []
+  const pairs = []
+  for (const oldShot of previous) {
+    for (const newShot of next) {
+      const overlap =
+        Math.min(oldShot.endFrame, newShot.endFrame) -
+        Math.max(oldShot.startFrame, newShot.startFrame)
+      if (overlap > 0) {
+        pairs.push({ oldId: oldShot.id, newId: newShot.id, overlap })
+      }
+    }
+  }
+
+  pairs.sort((first, second) => second.overlap - first.overlap)
+  const usedOld = new Set()
+  const usedNew = new Set()
+  const mapping = new Map()
+  for (const pair of pairs) {
+    if (usedOld.has(pair.oldId) || usedNew.has(pair.newId)) continue
+    usedOld.add(pair.oldId)
+    usedNew.add(pair.newId)
+    mapping.set(pair.oldId, pair.newId)
+  }
+  return mapping
+}
+
+function remapBoardShotIds(board, shotIdMap) {
+  const source = board && typeof board === 'object' ? board : {}
+  const mapping = shotIdMap instanceof Map ? shotIdMap : new Map()
+  const cards = (Array.isArray(source.cards) ? source.cards : []).map(
+    (card) => {
+      const nextShotId = mapping.get(card.shotId)
+      return nextShotId ? { ...card, shotId: nextShotId } : card
+    },
+  )
+  return { ...source, cards }
+}
+
 function buildShotsFromCuts({
   cutFrames,
   durationFrames,
@@ -460,5 +500,7 @@ module.exports = {
   migrateProject,
   normalizeBoard,
   normalizeShots,
+  mapShotIdsByOverlap,
+  remapBoardShotIds,
   buildShotsFromCuts,
 }

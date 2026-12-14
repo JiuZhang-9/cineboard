@@ -215,7 +215,7 @@ export default function Timeline({
   }
 
   return (
-    <div className="review-timeline">
+    <div className="review-timeline" data-tour="timeline">
       <div className="timeline-toolbar">
         <span className="timeline-toolbar-label">时间线</span>
         <button
@@ -307,7 +307,14 @@ export default function Timeline({
                     event.stopPropagation()
                     onSelectShot(shot)
                   }}
-                />
+                >
+                  <span className="shot-block-index">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span className="shot-block-duration">
+                    {formatTimecode(shot.endFrame - shot.startFrame, rate)}
+                  </span>
+                </button>
               ))}
             </div>
 

@@ -1,6 +1,6 @@
 {
   "name": "cineboard",
-  "version": "0.5.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "CineBoard — Windows desktop shot analysis and storyboard workspace",
@@ -27,6 +27,9 @@
     "publish": "npm run build && electron-builder --win nsis --publish always"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
+    "jszip": "^3.10.2",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -43,5 +46,8 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
     "wait-on": "^9.5.1"
+  },
+  "overrides": {
+    "image-size": "2.3.0"
   }
 }

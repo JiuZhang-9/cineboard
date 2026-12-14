@@ -25,6 +25,7 @@ asar: true
 npmRebuild: false
 
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -40,6 +41,8 @@ nsis:
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
   shortcutName: CineBoard
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
 
 publish:
   provider: github

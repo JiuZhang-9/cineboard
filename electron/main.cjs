@@ -3,6 +3,8 @@ const path = require('node:path')
 const { checkForUpdates, installUpdate } = require('./update.cjs')
 const projectService = require('./project.cjs')
 const exportService = require('./export.cjs')
+const animaticService = require('./animatic-export.cjs')
+const localAi = require('./local-ai.cjs')
 const { registerMediaScheme, handleMediaProtocol } = require('./protocol.cjs')
 
 registerMediaScheme()
@@ -12,6 +14,9 @@ const isDev = Boolean(process.env.VITE_DEV_SERVER_URL)
 const APP_ID = 'com.cineboard.app'
 
 let mainWindow = null
+let closing = false
+let closeFallbackTimer = null
+let animaticController = null
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -70,6 +75,21 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null
+  })
+
+  mainWindow.on('close', (event) => {
+    if (closing || !mainWindow || mainWindow.webContents.isDestroyed()) {
+      return
+    }
+    event.preventDefault()
+    mainWindow.webContents.send('app:prepare-close')
+    if (closeFallbackTimer) clearTimeout(closeFallbackTimer)
+    closeFallbackTimer = setTimeout(() => {
+      closeFallbackTimer = null
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      closing = true
+      mainWindow.close()
+    }, 4000)
   })
 }
 
@@ -138,8 +158,10 @@ function registerIpc() {
     return projectService.createSampleProject()
   })
 
-  ipcMain.handle('project:relink', async (_event, dir, videoPath) => {
-    return projectService.relinkProject(dir, videoPath)
+  ipcMain.handle('project:relink', async (_event, dir, videoPath, allowRescale) => {
+    return projectService.relinkProject(dir, videoPath, {
+      allowRescale: Boolean(allowRescale),
+    })
   })
 
   ipcMain.handle('project:open', async (_event, dir) => {
@@ -148,6 +170,11 @@ function registerIpc() {
 
   ipcMain.handle('project:save', async (_event, project) => {
     return projectService.saveProject(project)
+  })
+
+  ipcMain.handle('project:flush', async (_event, dir) => {
+    await projectService.flushProject(dir)
+    return true
   })
 
   ipcMain.handle('analyze:shots', async (_event, dir, threshold) => {
@@ -165,17 +192,25 @@ function registerIpc() {
     },
   )
 
-  ipcMain.handle('export:project', async (_event, dir) => {
-    const result = await exportService.exportProject(dir)
+  ipcMain.handle('export:project', async (_event, dir, formats) => {
+    const result = await exportService.exportProject(dir, formats)
+    const files = [
+      result.csvPath,
+      result.pdfPath,
+      result.pptxPath,
+      result.xlsxPath,
+      result.fcp7Path,
+      result.fcpxmlPath,
+    ].filter(Boolean)
     const missingNote =
       result.missingFrames > 0
-        ? `\n\n有 ${result.missingFrames} 个镜头没有代表帧，PDF 中显示为占位。`
+        ? `\n\n有 ${result.missingFrames} 个镜头没有代表帧，对应位置显示占位。`
         : ''
     const box = {
       type: 'info',
       title: '导出完成',
       message: `已导出 ${result.shots} 个镜头`,
-      detail: `镜头表：${result.csvPath}\n分镜 PDF：${result.pdfPath}${missingNote}`,
+      detail: `${files.map((filePath) => path.basename(filePath)).join('\n')}${missingNote}`,
       buttons: ['打开导出文件夹', '关闭'],
       defaultId: 0,
       cancelId: 1,
@@ -186,10 +221,60 @@ function registerIpc() {
         : dialog.showMessageBox(box)
     void pendingBox.then((response) => {
       if (response.response === 0) {
-        shell.showItemInFolder(result.pdfPath)
+        shell.showItemInFolder(files.at(-1) || result.dir)
       }
     })
     return result
+  })
+
+  ipcMain.handle('animatic:export', async (_event, dir, options) => {
+    animaticController = new AbortController()
+    try {
+      return await animaticService.exportAnimatic(dir, {
+        ...options,
+        signal: animaticController.signal,
+      }, {
+        onProgress: (progress) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('animatic:progress', progress)
+          }
+        },
+      })
+    } finally {
+      animaticController = null
+    }
+  })
+
+  ipcMain.on('animatic:cancel', () => {
+    animaticController?.abort()
+  })
+
+  ipcMain.handle('ai:list-models', async (_event, endpoint) => {
+    return localAi.listLocalModels(endpoint)
+  })
+
+  ipcMain.handle('ai:analyze-shot', async (_event, input) => {
+    const project = await projectService.readProjectFile(input.dir)
+    const shot = project.shots.find((item) => item.id === input.shotId)
+    if (!shot || !shot.representativeFramePath) {
+      throw new Error('所选镜头缺少可用代表帧。')
+    }
+    return localAi.analyzeShot({
+      endpoint: input.endpoint,
+      model: input.model,
+      imagePath: shot.representativeFramePath,
+      shot,
+      index: Number(input.index) || 0,
+    })
+  })
+
+  ipcMain.on('app:confirm-close', () => {
+    if (closeFallbackTimer) {
+      clearTimeout(closeFallbackTimer)
+      closeFallbackTimer = null
+    }
+    closing = true
+    mainWindow?.close()
   })
 
   ipcMain.handle('update:check', async () => {

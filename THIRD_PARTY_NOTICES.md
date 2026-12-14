@@ -35,7 +35,22 @@ configure flags for any additional codec licenses (for example libx264).
 MIT License. Copyright (c) Electron Builder contributors.
 https://github.com/electron-userland/electron-builder
 
-## Lucide icons (future UI usage)
+## PptxGenJS
 
-ISC License. Some icons derived from Feather are MIT licensed.
-https://github.com/lucide-icons/lucide
+MIT License. Copyright (c) PptxGenJS contributors.
+https://github.com/gitbrent/PptxGenJS
+
+## Phosphor Icons
+
+MIT License. Copyright (c) Phosphor Icons contributors.
+https://github.com/phosphor-icons/react
+
+## JSZip
+
+MIT License. Copyright (c) 2013-2023 Stuart Knightley, David Duponchel, Franck Marcia, Thomas Aylott.
+https://github.com/Stuk/jszip
+
+## image-size
+
+MIT License. Copyright (c) image-size contributors.
+https://github.com/image-size/image-size

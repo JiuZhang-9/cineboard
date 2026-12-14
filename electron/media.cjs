@@ -74,6 +74,11 @@ async function probeVideo(filePath) {
   const audio = (data.streams || []).find((stream) => stream.codec_type === 'audio')
   const duration = Number(data.format?.duration || video.duration || 0)
   const rate = parseFrameRate(video.r_frame_rate || video.avg_frame_rate)
+  const averageRate = parseFrameRate(video.avg_frame_rate || video.r_frame_rate)
+  const variableFrameRate =
+    Number.isFinite(rate.fps) &&
+    Number.isFinite(averageRate.fps) &&
+    Math.abs(rate.fps - averageRate.fps) > 0.05
 
   return {
     duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
@@ -82,6 +87,7 @@ async function probeVideo(filePath) {
     fps: rate.fps,
     fpsNum: rate.num,
     fpsDen: rate.den,
+    variableFrameRate,
     videoCodec: String(video.codec_name || ''),
     audioCodec: String(audio?.codec_name || ''),
     container: String(data.format?.format_name || ''),
@@ -89,7 +95,11 @@ async function probeVideo(filePath) {
   }
 }
 
-async function createProxy(inputPath, outputPath) {
+async function createProxy(inputPath, outputPath, frameRate = null) {
+  const rate = frameRate || null
+  const scaleFilter = rate
+    ? `scale=-2:720,fps=${rate.num}/${rate.den}`
+    : 'scale=-2:720'
   await run(ffmpegPath(), [
     '-y',
     '-hide_banner',
@@ -97,7 +107,8 @@ async function createProxy(inputPath, outputPath) {
     '-i', inputPath,
     '-map', '0:v:0',
     '-map', '0:a?',
-    '-vf', 'scale=-2:720',
+    '-vf', scaleFilter,
+    '-fps_mode', 'cfr',
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', '23',

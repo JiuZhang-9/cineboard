@@ -3,6 +3,8 @@ const assert = require('node:assert/strict')
 const {
   migrateProject,
   normalizeShots,
+  mapShotIdsByOverlap,
+  remapBoardShotIds,
   buildShotsFromCuts,
 } = require('../electron/shot-model.cjs')
 
@@ -272,4 +274,34 @@ test('buildShotsFromCuts dedupes cuts closer than 0.4 seconds', () => {
       [200, 240],
     ],
   )
+})
+
+test('shot overlap mapping moves board cards to their closest new shot', () => {
+  const previous = [
+    { id: 'old-a', startFrame: 0, endFrame: 100 },
+    { id: 'old-b', startFrame: 100, endFrame: 220 },
+  ]
+  const next = [
+    { id: 'new-a', startFrame: 0, endFrame: 100 },
+    { id: 'new-b', startFrame: 100, endFrame: 180 },
+    { id: 'new-c', startFrame: 180, endFrame: 220 },
+  ]
+  const mapping = mapShotIdsByOverlap(previous, next)
+  assert.equal(mapping.get('old-a'), 'new-a')
+  assert.equal(mapping.get('old-b'), 'new-b')
+
+  const board = remapBoardShotIds(
+    {
+      cards: [
+        { id: 'card-a', shotId: 'old-a', x: 20, y: 30 },
+        { id: 'card-b', shotId: 'old-b', x: 40, y: 50 },
+      ],
+      connections: [
+        { id: 'link', fromCardId: 'card-a', toCardId: 'card-b', label: '' },
+      ],
+    },
+    mapping,
+  )
+  assert.deepEqual(board.cards.map((card) => card.shotId), ['new-a', 'new-b'])
+  assert.equal(board.connections.length, 1)
 })

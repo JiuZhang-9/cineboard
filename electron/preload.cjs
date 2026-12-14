@@ -11,17 +11,42 @@ contextBridge.exposeInMainWorld('cineboardApi', {
   createProject: (videoPath, parentDir) =>
     ipcRenderer.invoke('project:create', videoPath, parentDir ?? null),
   createSampleProject: () => ipcRenderer.invoke('project:create-sample'),
-  relinkProject: (dir, videoPath) =>
-    ipcRenderer.invoke('project:relink', dir, videoPath),
+  relinkProject: (dir, videoPath, allowRescale = false) =>
+    ipcRenderer.invoke(
+      'project:relink',
+      dir,
+      videoPath,
+      Boolean(allowRescale),
+    ),
   openProject: (dir) => ipcRenderer.invoke('project:open', dir),
   saveProject: (project) => ipcRenderer.invoke('project:save', project),
+  flushProject: (dir) => ipcRenderer.invoke('project:flush', dir),
   analyzeShots: (dir, threshold) =>
     ipcRenderer.invoke('analyze:shots', dir, threshold),
   captureFrame: (dir, timeSeconds) =>
     ipcRenderer.invoke('media:capture-frame', dir, timeSeconds),
   setRepresentativeFrame: (dir, shotId, frame) =>
     ipcRenderer.invoke('media:set-representative-frame', dir, shotId, frame),
-  exportProject: (dir) => ipcRenderer.invoke('export:project', dir),
+  exportProject: (dir, formats) =>
+    ipcRenderer.invoke('export:project', dir, formats ?? null),
+  exportAnimatic: (dir, options) =>
+    ipcRenderer.invoke('animatic:export', dir, options),
+  cancelAnimaticExport: () => ipcRenderer.send('animatic:cancel', null),
+  onAnimaticProgress: (callback) => {
+    const handler = (_event, progress) => callback(progress)
+    ipcRenderer.on('animatic:progress', handler)
+    return () => ipcRenderer.removeListener('animatic:progress', handler)
+  },
+  listLocalAiModels: (endpoint) =>
+    ipcRenderer.invoke('ai:list-models', endpoint),
+  analyzeShotWithLocalAi: (input) =>
+    ipcRenderer.invoke('ai:analyze-shot', input),
+  confirmClose: () => ipcRenderer.send('app:confirm-close', null),
+  onPrepareClose: (callback) => {
+    const handler = () => callback()
+    ipcRenderer.on('app:prepare-close', handler)
+    return () => ipcRenderer.removeListener('app:prepare-close', handler)
+  },
   showItemInFolder: (targetPath) =>
     ipcRenderer.invoke('shell:show-item', targetPath),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

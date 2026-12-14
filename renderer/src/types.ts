@@ -79,6 +79,7 @@ export type Project = {
   dir: string
   createdAt: number
   updatedAt: number
+  originalMissing?: boolean
   media: ProjectMedia
   shots: Shot[]
   board: Board
@@ -92,3 +93,17 @@ export type RecentProject = {
   thumbnailPath: string | null
   shotCount: number
 }
+
+export type WorkspaceView = 'review' | 'board' | 'animatic'
+export type AppView = 'home' | WorkspaceView
+
+/** App 发给拉片台的一次性操作请求（流程条 / 下一步按钮触发）。 */
+export type ReviewIntent =
+  | { nonce: number; type: 'analyze' }
+  | { nonce: number; type: 'open-export' }
+  | {
+      nonce: number
+      type: 'focus-shot'
+      shotId: string
+      highlight?: 'annotate' | 'representative'
+    }

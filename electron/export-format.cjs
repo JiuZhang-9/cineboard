@@ -245,8 +245,11 @@ function buildStoryboardHtml(project, { imageExists, generatedAt }) {
     font-size: 8.4pt;
     line-height: 1.45;
     color: #1d4ed8;
-    max-height: 9mm;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: pre-wrap;
   }
   .tags {
@@ -261,8 +264,11 @@ function buildStoryboardHtml(project, { imageExists, generatedAt }) {
     margin-top: 1.2mm;
     font-size: 8.4pt;
     line-height: 1.45;
-    max-height: 11mm;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: pre-wrap;
     color: #3f3f46;
   }

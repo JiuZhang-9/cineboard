@@ -9,11 +9,31 @@ const {
   normalizeBoard,
   normalizeShots,
   rateForMedia,
+  mapShotIdsByOverlap,
+  remapBoardShotIds,
   buildShotsFromCuts,
 } = require('./shot-model.cjs')
 const { durationToFrames } = require('./timecode.cjs')
 
 const fsp = fs.promises
+
+const saveQueues = new Map()
+
+/**
+ * Every write for one project directory is serialized. This prevents an older
+ * full-project snapshot from landing after a newer one when several debounce
+ * timers, exports and background services race.
+ */
+function enqueueSave(dir, task) {
+  const previous = saveQueues.get(dir) || Promise.resolve()
+  const next = previous.then(task, task)
+  saveQueues.set(dir, next.catch(() => {}))
+  return next
+}
+
+async function flushSaveQueue(dir) {
+  await (saveQueues.get(dir) || Promise.resolve())
+}
 
 const SUPPORTED_VIDEO_CODECS = ['h264', 'vp9', 'av1']
 const SUPPORTED_AUDIO_CODECS = ['aac', 'mp3', 'opus', 'vorbis', 'flac']
@@ -52,6 +72,7 @@ function canPlayDirectly(videoPath, info) {
   const videoCodec = String(info.videoCodec || '').toLowerCase()
   const audioCodec = String(info.audioCodec || '').toLowerCase()
   return (
+    !info.variableFrameRate &&
     ['.mp4', '.m4v', '.mov', '.webm'].includes(extension) &&
     SUPPORTED_VIDEO_CODECS.includes(videoCodec) &&
     (!info.hasAudio || SUPPORTED_AUDIO_CODECS.includes(audioCodec))
@@ -63,7 +84,10 @@ async function preparePlayback(videoPath, dir, info) {
     return { playbackPath: videoPath, proxyGenerated: false }
   }
   const proxyPath = path.join(dir, 'proxy.mp4')
-  await media.createProxy(videoPath, proxyPath)
+  await media.createProxy(videoPath, proxyPath, {
+    num: info.fpsNum,
+    den: info.fpsDen,
+  })
   return { playbackPath: proxyPath, proxyGenerated: true }
 }
 
@@ -233,16 +257,29 @@ async function saveProject(project) {
     board: next.board,
   }
 
-  await fsp.mkdir(dir, { recursive: true })
-  const targetPath = projectFilePath(dir)
-  const temporaryPath = `${targetPath}.tmp`
-  await fsp.writeFile(
-    temporaryPath,
-    JSON.stringify(diskProject, null, 2),
-    'utf8',
-  )
-  await fsp.rename(temporaryPath, targetPath)
-  return next
+  return enqueueSave(dir, async () => {
+    await fsp.mkdir(dir, { recursive: true })
+    const targetPath = projectFilePath(dir)
+    const token = crypto.randomBytes(6).toString('hex')
+    const temporaryPath = `${targetPath}.${process.pid}.${token}.tmp`
+    try {
+      await fsp.writeFile(
+        temporaryPath,
+        JSON.stringify(diskProject, null, 2),
+        'utf8',
+      )
+      await fsp.rename(temporaryPath, targetPath)
+    } catch (error) {
+      await fsp.rm(temporaryPath, { force: true }).catch(() => {})
+      throw error
+    }
+    return next
+  })
+}
+
+async function flushProject(dir) {
+  if (typeof dir !== 'string' || !dir) throw new Error('工程目录无效。')
+  await flushSaveQueue(dir)
 }
 
 async function readProjectFile(dir) {
@@ -273,9 +310,13 @@ async function openProject(dir) {
     const originalPath = project.media.originalPath
     if (originalPath && (await pathExists(originalPath))) {
       project.media.playbackPath = originalPath
+      project.originalMissing = false
     } else {
       throw new Error(MEDIA_MISSING_MESSAGE)
     }
+  } else {
+    const originalPath = project.media.originalPath
+    project.originalMissing = !originalPath || !(await pathExists(originalPath))
   }
   return project
 }
@@ -355,7 +396,23 @@ async function createProjectFromVideo(videoPath, parentDir) {
   return saveProject(project)
 }
 
-async function relinkProject(dir, videoPath) {
+const RELINK_MISMATCH_MESSAGE =
+  '所选影片与工程的时长或帧率不一致。继续会按新影片比例重排现有帧号，切点、标注和分镜墙卡片会尽量保留，但需要人工复核。'
+
+function remapShotsForRelink(shots, ratio) {
+  const safeRatio = Number.isFinite(ratio) && ratio > 0 ? ratio : 1
+  return shots.map((shot) => ({
+    ...shot,
+    startFrame: Math.max(0, Math.round(shot.startFrame * safeRatio)),
+    endFrame: Math.max(1, Math.round(shot.endFrame * safeRatio)),
+    representativeFrame: Math.max(
+      0,
+      Math.round(shot.representativeFrame * safeRatio),
+    ),
+  }))
+}
+
+async function relinkProject(dir, videoPath, options = {}) {
   if (typeof videoPath !== 'string' || !videoPath) {
     throw new Error('没有收到影片路径。')
   }
@@ -367,6 +424,21 @@ async function relinkProject(dir, videoPath) {
   const info = await media.probeVideo(resolvedVideoPath)
   if (!info.duration) throw new Error('无法读取影片时长。')
 
+  const oldRate = rateForMedia(project.media)
+  const newRate = rateForMedia(info)
+  const oldDurationFrames = durationToFrames(project.media.duration, oldRate)
+  const newDurationFrames = durationToFrames(info.duration, newRate)
+  const durationTolerance = Math.max(0.1, 2 / newRate.fps)
+  const matches =
+    oldRate.num === newRate.num &&
+    oldRate.den === newRate.den &&
+    Math.abs(info.duration - Number(project.media.duration) || 0) <=
+      durationTolerance
+
+  if (!matches && !options.allowRescale) {
+    throw new Error(RELINK_MISMATCH_MESSAGE)
+  }
+
   const playback = await preparePlayback(resolvedVideoPath, dir, info)
   const artifacts = await generateArtifacts(
     playback.playbackPath,
@@ -377,6 +449,7 @@ async function relinkProject(dir, videoPath) {
 
   const next = {
     ...project,
+    originalMissing: false,
     updatedAt: Date.now(),
     media: {
       ...project.media,
@@ -397,6 +470,25 @@ async function relinkProject(dir, videoPath) {
       filmstripPaths: artifacts.filmstripPaths,
       proxyGenerated: playback.proxyGenerated,
     },
+  }
+
+  if (!matches && oldDurationFrames > 0) {
+    next.shots = remapShotsForRelink(
+      project.shots,
+      newDurationFrames / oldDurationFrames,
+    )
+  }
+
+  if (matches || options.allowRescale) {
+    const backupPath = path.join(
+      dir,
+      `project.before-relink-${new Date()
+        .toISOString()
+        .replace(/[:.]/g, '-')}.json`,
+    )
+    if (await pathExists(projectFilePath(dir))) {
+      await fsp.copyFile(projectFilePath(dir), backupPath)
+    }
   }
 
   return saveProject(next)
@@ -588,7 +680,8 @@ async function setRepresentativeFrame(dir, shotId, frame) {
   await fsp.mkdir(shotsDir, { recursive: true })
   const token =
     String(shot.id).replace(/[^A-Za-z0-9_-]/g, '') || 'shot'
-  const outputPath = path.join(shotsDir, `${token}.jpg`)
+  const version = Date.now().toString(36)
+  const outputPath = path.join(shotsDir, `${token}-${safeFrame}-${version}.jpg`)
 
   const sourcePath = (await pathExists(project.media.originalPath))
     ? project.media.originalPath
@@ -672,8 +765,10 @@ async function analyzeShots(dir, threshold = 0.3) {
     rate,
     previousShots: project.shots,
   })
+  const shotIdMap = mapShotIdsByOverlap(project.shots, shots)
+  const board = remapBoardShotIds(project.board, shotIdMap)
 
-  return saveProject({ ...project, shots })
+  return saveProject({ ...project, shots, board })
 }
 
 async function captureFrame(dir, timeSeconds) {
@@ -707,7 +802,9 @@ module.exports = {
   readProjectFile,
   openProject,
   saveProject,
+  flushProject,
   analyzeShots,
   captureFrame,
   MEDIA_MISSING_MESSAGE,
+  RELINK_MISMATCH_MESSAGE,
 }

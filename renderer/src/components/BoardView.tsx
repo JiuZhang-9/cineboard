@@ -7,6 +7,18 @@ import {
 } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import {
+  ArrowLeft,
+  ArrowUUpLeft,
+  ArrowUUpRight,
+  CheckSquare,
+  GridFour,
+  LinkSimple,
+  Minus,
+  NotePencil,
+  Plus,
+  SquaresFour,
+} from '@phosphor-icons/react'
+import {
   CARD_HEIGHT,
   CARD_WIDTH,
   MAX_BOARD_ZOOM,
@@ -20,6 +32,13 @@ import {
 } from '../board-ops'
 import { mediaUrl } from '../media'
 import { formatTimecode, normalizeRate } from '../timecode'
+import {
+  pushHistory,
+  redoHistory,
+  resetHistory,
+  subscribeHistory,
+  undoHistory,
+} from '../history-store'
 import type {
   Board,
   BoardAnnotation,
@@ -30,7 +49,8 @@ import type {
 
 type BoardViewProps = {
   project: Project
-  onChange: (project: Project) => void
+  onSave: (project: Project, immediate?: boolean) => void
+  onFlush: () => Promise<boolean>
   onBack: () => void
   onOpenShot: (shotId: string) => void
   onNotice: (message: string) => void
@@ -63,28 +83,23 @@ const GROUP_COLORS = ['#8b5cf6', '#22d3ee', '#f59e0b', '#34d399', '#f472b6']
 
 export default function BoardView({
   project,
-  onChange,
+  onSave,
+  onFlush,
   onBack,
   onOpenShot,
   onNotice,
 }: BoardViewProps) {
-  const api = window.cineboardApi
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const projectRef = useRef(project)
   const boardRef = useRef<Board>(project.board)
   const dragRef = useRef<DragState | null>(null)
-  const saveTimerRef = useRef<number | null>(null)
-  const pendingRef = useRef<Project | null>(null)
-  const saveSeqRef = useRef(0)
 
   const [board, setBoard] = useState<Board>(project.board)
   const [selected, setSelected] = useState<Selected>(null)
   const [linkMode, setLinkMode] = useState(false)
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
-  const [saveState, setSaveState] = useState<
-    'saved' | 'saving' | 'dirty'
-  >('saved')
+  const [historyState, setHistoryState] = useState({ undo: 0, redo: 0 })
 
   const rate = useMemo(
     () =>
@@ -116,6 +131,14 @@ export default function BoardView({
     projectRef.current = project
   }, [project])
 
+  useEffect(() => subscribeHistory(setHistoryState), [])
+
+  useEffect(() => {
+    resetHistory(project.id)
+    // 只在切换工程时重置跨视图历史
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id])
+
   useEffect(() => {
     if (project.board !== boardRef.current) {
       boardRef.current = project.board
@@ -128,107 +151,73 @@ export default function BoardView({
     setBoard(next)
   }, [])
 
-  const saveTarget = useCallback(async () => {
-    const target = pendingRef.current
-    if (!target || !api) return
-
-    const sequence = ++saveSeqRef.current
-    setSaveState('saving')
-    try {
-      await api.saveProject(target)
-      if (sequence !== saveSeqRef.current) return
-      if (pendingRef.current === target) {
-        pendingRef.current = null
-        setSaveState('saved')
-      } else {
-        setSaveState('dirty')
-      }
-    } catch (error) {
-      if (sequence === saveSeqRef.current) {
-        setSaveState('dirty')
-        onNotice(
-          error instanceof Error ? error.message : '分镜墙保存失败。',
-        )
-      }
-    }
-  }, [api, onNotice])
-
   const scheduleSave = useCallback(
     (nextProject: Project, immediate = false) => {
-      pendingRef.current = nextProject
-      setSaveState('dirty')
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current)
-        saveTimerRef.current = null
-      }
-      if (immediate) {
-        void saveTarget()
-        return
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        saveTimerRef.current = null
-        void saveTarget()
-      }, 500)
+      onSave(nextProject, immediate)
     },
-    [saveTarget],
+    [onSave],
   )
 
   const commitBoard = useCallback(
     (nextBoard: Board, immediate = true) => {
+      pushHistory(projectRef.current)
       setBoardLive(nextBoard)
       const nextProject = {
         ...projectRef.current,
         board: nextBoard,
       }
-      onChange(nextProject)
       scheduleSave(nextProject, immediate)
     },
-    [onChange, scheduleSave, setBoardLive],
+    [scheduleSave, setBoardLive],
   )
+
+  const handleUndo = useCallback(() => {
+    const previous = undoHistory(projectRef.current)
+    if (!previous) return
+    boardRef.current = previous.board
+    setBoard(previous.board)
+    onSave(previous, true)
+  }, [onSave])
+
+  const handleRedo = useCallback(() => {
+    const next = redoHistory(projectRef.current)
+    if (!next) return
+    boardRef.current = next.board
+    setBoard(next.board)
+    onSave(next, true)
+  }, [onSave])
 
   useEffect(() => {
     return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current)
-      }
-      const pending = pendingRef.current
-      if (pending && api) {
-        void api.saveProject(pending)
-        pendingRef.current = null
-      }
+      void onFlush()
     }
-  }, [api])
+  }, [onFlush])
 
   useEffect(() => {
     const sanitized = sanitizeBoard(project.board, project.shots)
     let nextBoard = sanitized.board
     let changed = sanitized.changed
 
-    const hadNoCards = project.board.cards.length === 0
     if (nextBoard.cards.length === 0 && project.shots.length > 0) {
       const seeded = ensureBoard(nextBoard, project.shots)
       nextBoard = seeded.board
       changed = changed || seeded.changed
     }
-    if (!changed) return
-
     const viewport = viewportRef.current
-    if (viewport && (hadNoCards || sanitized.board.cards.length === 0)) {
+    if (viewport && nextBoard.cards.length > 0) {
       nextBoard = {
         ...nextBoard,
-        ...fitBoard(
-          nextBoard,
-          viewport.clientWidth,
-          viewport.clientHeight,
-        ),
+        ...fitBoard(nextBoard, viewport.clientWidth, viewport.clientHeight),
       }
+      changed = true
     }
+
+    if (!changed) return
 
     boardRef.current = nextBoard
     setBoard(nextBoard)
     const nextProject = { ...project, board: nextBoard }
-    onChange(nextProject)
-    scheduleSave(nextProject, true)
+    onSave(nextProject, true)
     // 只在进入分镜墙时清理/首次铺卡
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -414,6 +403,17 @@ export default function BoardView({
         return
       }
 
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) handleRedo()
+        else handleUndo()
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        event.preventDefault()
+        handleRedo()
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         scheduleSave(
@@ -425,7 +425,7 @@ export default function BoardView({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [linkMode, selected, deleteSelected, scheduleSave])
+  }, [linkMode, selected, deleteSelected, scheduleSave, handleUndo, handleRedo])
 
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -816,62 +816,85 @@ export default function BoardView({
       <header className="board-toolbar">
         <div className="board-toolbar-left">
           <button type="button" className="back-button" onClick={onBack}>
-            ← 拉片台
+            <ArrowLeft size={13} weight="regular" />
+            拉片台
           </button>
           <div className="board-title">
-            <strong>分镜墙</strong>
-            <span>
-              {project.name} · {project.shots.length} 镜 ·{' '}
-              {board.cards.length} 卡
-            </span>
+            <span className="workspace-kicker">STORYBOARD / 02</span>
+            <strong>{project.name}</strong>
+            <span>{project.shots.length} 镜 · {board.cards.length} 卡</span>
           </div>
         </div>
 
         <div className="board-actions">
-          <span className={`save-indicator ${saveState}`}>
-            {saveState === 'saving'
-              ? '保存中…'
-              : saveState === 'dirty'
-                ? '未保存'
-                : '已保存'}
-          </span>
-          <button type="button" onClick={handleComplete}>
-            补全卡片
-          </button>
-          <button type="button" onClick={handleArrange}>
-            整理卡片
-          </button>
-          <button type="button" onClick={handleAddGroup}>
-            新建场景组
-          </button>
-          <button
-            type="button"
-            className={linkMode ? 'active' : ''}
-            onClick={() => {
-              setLinkMode((value) => !value)
-              setLinkSourceId(null)
-            }}
-          >
-            连线
-          </button>
-          <button type="button" onClick={handleAddAnnotation}>
-            批注
-          </button>
+          <div className="action-group">
+            <button
+              type="button"
+              className="icon-action"
+              onClick={handleUndo}
+              disabled={historyState.undo === 0}
+              title="撤销 (Ctrl+Z)"
+              aria-label="撤销"
+            >
+              <ArrowUUpLeft size={14} weight="regular" />
+            </button>
+            <button
+              type="button"
+              className="icon-action"
+              onClick={handleRedo}
+              disabled={historyState.redo === 0}
+              title="重做 (Ctrl+Shift+Z)"
+              aria-label="重做"
+            >
+              <ArrowUUpRight size={14} weight="regular" />
+            </button>
+          </div>
+          <div className="action-group">
+            <button type="button" className="secondary-button compact" onClick={handleComplete}>
+              <CheckSquare size={13} weight="regular" />
+              补全卡片
+            </button>
+            <button type="button" className="secondary-button compact" onClick={handleArrange}>
+              <GridFour size={13} weight="regular" />
+              整理卡片
+            </button>
+            <button type="button" className="secondary-button compact" onClick={handleAddGroup}>
+              <SquaresFour size={13} weight="regular" />
+              场景组
+            </button>
+            <button
+              type="button"
+              className={`secondary-button compact${linkMode ? ' is-active' : ''}`}
+              onClick={() => {
+                setLinkMode((value) => !value)
+                setLinkSourceId(null)
+              }}
+            >
+              <LinkSimple size={13} weight="regular" />
+              连线
+            </button>
+            <button type="button" className="secondary-button compact" onClick={handleAddAnnotation}>
+              <NotePencil size={13} weight="regular" />
+              批注
+            </button>
+          </div>
           <span className="board-zoom">
             <button
               type="button"
               onClick={() => zoomAt(0.8)}
               disabled={board.zoom <= MIN_BOARD_ZOOM}
+              aria-label="缩小"
             >
-              −
+              <Minus size={12} weight="bold" />
             </button>
             <span>{Math.round(board.zoom * 100)}%</span>
             <button
               type="button"
               onClick={() => zoomAt(1.25)}
               disabled={board.zoom >= MAX_BOARD_ZOOM}
+              aria-label="放大"
             >
-              ＋
+              <Plus size={12} weight="bold" />
             </button>
             <button type="button" onClick={handleFit}>
               适应
