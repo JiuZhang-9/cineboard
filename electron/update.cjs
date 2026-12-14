@@ -1,139 +1,124 @@
 const { app, net } = require('electron')
-const fs = require('node:fs')
-const path = require('node:path')
-const { spawn } = require('node:child_process')
-const { downloadFile, normalizeDigest } = require('./update-download.cjs')
+const { autoUpdater } = require('electron-updater')
+const { CineBoardGitHubProvider } = require('./update-provider.cjs')
 
-const OWNER = 'JiuZhang-9'
-const REPO = 'cineboard'
-const LATEST_RELEASE_API = `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`
-const USER_AGENT = 'CineBoard-Updater'
+let initialized = false
+let downloadedVersion = null
+let lastVersion = null
+let emitStatus = () => {}
 
-let pendingInstallerPath = null
-
-function normalizeVersion(value) {
-  return String(value || '').trim().replace(/^v/i, '')
-}
-
-function compareVersions(first, second) {
-  const left = normalizeVersion(first).split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const right = normalizeVersion(second).split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const length = Math.max(left.length, right.length)
-  for (let index = 0; index < length; index += 1) {
-    const a = left[index] || 0
-    const b = right[index] || 0
-    if (a > b) return 1
-    if (a < b) return -1
+function emit(status) {
+  try {
+    emitStatus(status)
+  } catch {
+    // 渲染层尚未就绪时忽略状态推送。
   }
-  return 0
 }
 
-function getFetch() {
-  if (net && typeof net.fetch === 'function') {
-    return net.fetch.bind(net)
-  }
-  return fetch
-}
+function initUpdater(onStatus) {
+  emitStatus = onStatus
+  if (initialized) return
+  initialized = true
 
-async function githubFetch(url, headers) {
-  return getFetch()(url, {
-    headers: {
-      'User-Agent': USER_AGENT,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...headers,
-    },
-    redirect: 'follow',
+  // electron-updater 官方 GitHubProvider 会请求 github.com 的 releases.atom，
+  // 在本网络下会被重置；用自定义 provider 只走 api.github.com + Release CDN。
+  autoUpdater.setFeedURL({
+    provider: 'custom',
+    updateProvider: CineBoardGitHubProvider,
+    owner: 'JiuZhang-9',
+    repo: 'cineboard',
+    fetchImpl: (url, init) => net.fetch(url, init),
+  })
+
+  autoUpdater.autoDownload = true
+  autoUpdater.autoInstallOnAppQuit = false
+  autoUpdater.allowDowngrade = false
+  autoUpdater.allowPrerelease = false
+  autoUpdater.disableWebInstaller = true
+
+  autoUpdater.on('checking-for-update', () => {
+    emit({ state: 'checking' })
+  })
+
+  autoUpdater.on('update-available', (info) => {
+    lastVersion = info?.version || null
+    emit({ state: 'available', version: lastVersion || undefined })
+  })
+
+  autoUpdater.on('update-not-available', (info) => {
+    emit({ state: 'not-available', version: info?.version || undefined })
+  })
+
+  autoUpdater.on('download-progress', (progress) => {
+    const total = Number(progress.total) || 0
+    const transferred = Number(progress.transferred) || 0
+    const speed = Number(progress.bytesPerSecond) || 0
+    emit({
+      state: 'downloading',
+      version: lastVersion || undefined,
+      percent: Math.round(Number(progress.percent) || 0),
+      transferred,
+      total,
+      speed,
+      etaSeconds:
+        speed > 0
+          ? Math.max(0, Math.ceil((total - transferred) / speed))
+          : undefined,
+    })
+  })
+
+  autoUpdater.on('update-downloaded', (info) => {
+    downloadedVersion = info?.version || lastVersion
+    lastVersion = downloadedVersion
+    emit({ state: 'downloaded', version: downloadedVersion || undefined })
+  })
+
+  autoUpdater.on('error', (error) => {
+    emit({
+      state: 'error',
+      version: lastVersion || undefined,
+      message:
+        error instanceof Error ? error.message : String(error || '更新失败'),
+    })
   })
 }
 
 async function checkForUpdates(onStatus) {
-  onStatus({ state: 'checking' })
-
-  const response = await githubFetch(LATEST_RELEASE_API, {
-    Accept: 'application/vnd.github+json',
-  })
-  if (!response.ok) {
-    throw new Error(`GitHub API 请求失败（HTTP ${response.status}）。`)
+  initUpdater(onStatus)
+  if (!app.isPackaged) {
+    emit({ state: 'dev', message: '开发模式不检查更新。' })
+    return { ok: false, updated: false, version: null }
   }
 
-  const release = await response.json()
-  const latestVersion = normalizeVersion(release.tag_name)
-  const currentVersion = normalizeVersion(app.getVersion())
-
-  if (compareVersions(latestVersion, currentVersion) <= 0) {
-    onStatus({ state: 'not-available', version: latestVersion })
-    return { ok: true, updated: false, version: latestVersion }
-  }
-
-  const asset = (release.assets || []).find((item) =>
-    /^CineBoard-Setup-.*\.exe$/i.test(item.name || ''),
-  )
-  if (!asset) {
-    throw new Error('最新版本没有找到 Windows 安装包。')
-  }
-
-  onStatus({ state: 'available', version: latestVersion, size: asset.size })
-
-  const destination = path.join(
-    app.getPath('temp'),
-    `CineBoard-Setup-${latestVersion}.exe`,
-  )
-  const expectedDigest = normalizeDigest(asset.digest)
-
-  await downloadFile({
-    url: asset.url,
-    destination,
-    totalSize: Number(asset.size),
-    expectedSha256: expectedDigest,
-    fetchImpl: getFetch(),
-    headers: { 'X-GitHub-Api-Version': '2022-11-28' },
-    onProgress: (progress) => {
-      onStatus({
-        state: 'downloading',
-        version: latestVersion,
-        percent: progress.percent ?? 0,
-        transferred: progress.transferred,
-        total: progress.total,
-        speed: progress.speed,
-        etaSeconds: progress.etaSeconds,
-      })
-    },
-  })
-
-  const stats = await fs.promises.stat(destination)
-  if (asset.size && stats.size !== asset.size) {
-    await fs.promises.rm(destination, { force: true })
-    throw new Error('更新包大小校验失败。')
-  }
-
-  pendingInstallerPath = destination
-  onStatus({ state: 'downloaded', version: latestVersion, size: stats.size })
+  const result = await autoUpdater.checkForUpdates()
+  const info = result?.updateInfo
+  const currentVersion = app.getVersion()
   return {
     ok: true,
-    updated: true,
-    version: latestVersion,
-    path: destination,
+    updated: Boolean(info?.version && info.version !== currentVersion),
+    version: info?.version || null,
   }
 }
 
 function installUpdate() {
-  if (!pendingInstallerPath) return false
+  if (!downloadedVersion) return false
 
-  const installerPath = pendingInstallerPath
-  pendingInstallerPath = null
-
-  const child = spawn(
-    installerPath,
-    ['--updated', '/S', '--force-run'],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    },
-  )
-  child.unref()
-
-  setTimeout(() => app.quit(), 600)
+  const version = downloadedVersion
+  downloadedVersion = null
+  setImmediate(() => {
+    try {
+      // 静默安装并在完成后启动新版本；工程已在调用前 flush。
+      autoUpdater.quitAndInstall(true, true)
+    } catch (error) {
+      downloadedVersion = version
+      emit({
+        state: 'error',
+        version,
+        message:
+          error instanceof Error ? error.message : '启动更新安装失败。',
+      })
+    }
+  })
   return true
 }
 

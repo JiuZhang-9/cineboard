@@ -30,7 +30,7 @@ information: https://ffmpeg.org/ and https://github.com/FFmpeg/FFmpeg
 If you redistribute CineBoard, keep this notice and review the FFmpeg build's
 configure flags for any additional codec licenses (for example libx264).
 
-## electron-builder
+## electron-builder / electron-updater
 
 MIT License. Copyright (c) Electron Builder contributors.
 https://github.com/electron-userland/electron-builder
