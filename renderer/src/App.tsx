@@ -110,6 +110,21 @@ function updateButtonLabel(status: CineBoardUpdateStatus): string {
   }
 }
 
+function formatSpeed(bytesPerSecond?: number): string {
+  if (!bytesPerSecond || bytesPerSecond <= 0) return ''
+  if (bytesPerSecond >= 1024 * 1024) {
+    return `${(bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s`
+  }
+  return `${Math.max(1, Math.round(bytesPerSecond / 1024))} KB/s`
+}
+
+function formatEta(seconds?: number): string {
+  if (!seconds || seconds <= 0 || !Number.isFinite(seconds)) return ''
+  if (seconds >= 3600) return `剩余约 ${Math.ceil(seconds / 3600)} 小时`
+  if (seconds >= 60) return `剩余约 ${Math.ceil(seconds / 60)} 分钟`
+  return `剩余约 ${Math.max(1, Math.ceil(seconds))} 秒`
+}
+
 function updateDetail(status: CineBoardUpdateStatus): string {
   switch (status.state) {
     case 'checking':
@@ -117,7 +132,13 @@ function updateDetail(status: CineBoardUpdateStatus): string {
     case 'available':
       return `新版本 v${status.version ?? ''} 已发现，正在下载`
     case 'downloading':
-      return `正在下载 ${status.percent ?? 0}%`
+      return [
+        `正在下载 ${status.percent ?? 0}%`,
+        formatSpeed(status.speed),
+        formatEta(status.etaSeconds),
+      ]
+        .filter(Boolean)
+        .join(' · ')
     case 'downloaded':
       return `v${status.version ?? ''} 已下载，重启后生效`
     case 'not-available':

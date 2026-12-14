@@ -20,6 +20,8 @@ declare global {
     transferred?: number
     total?: number
     size?: number
+    speed?: number
+    etaSeconds?: number
     message?: string
   }
 

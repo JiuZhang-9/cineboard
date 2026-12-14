@@ -1,8 +1,8 @@
 const { app, net } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
-const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
+const { downloadFile, normalizeDigest } = require('./update-download.cjs')
 
 const OWNER = 'JiuZhang-9'
 const REPO = 'cineboard'
@@ -46,56 +46,6 @@ async function githubFetch(url, headers) {
   })
 }
 
-async function streamToFile(response, destination, onProgress) {
-  if (!response.body || typeof response.body.getReader !== 'function') {
-    throw new Error('更新下载流不可用。')
-  }
-
-  const reader = response.body.getReader()
-  const output = fs.createWriteStream(destination)
-  let received = 0
-  let lastPercent = -1
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      const chunk = Buffer.from(value)
-      received += chunk.length
-      if (!output.write(chunk)) {
-        await new Promise((resolve) => output.once('drain', resolve))
-      }
-      const percent = onProgress?.total
-        ? Math.min(100, Math.round((received / onProgress.total) * 100))
-        : 0
-      if (percent !== lastPercent) {
-        lastPercent = percent
-        onProgress?.onPercent?.(percent, received)
-      }
-    }
-    await new Promise((resolve, reject) => {
-      output.end()
-      output.on('finish', resolve)
-      output.on('error', reject)
-    })
-  } catch (error) {
-    output.destroy()
-    throw error
-  }
-
-  return received
-}
-
-function sha256File(filePath) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha256')
-    const stream = fs.createReadStream(filePath)
-    stream.on('data', (chunk) => hash.update(chunk))
-    stream.on('end', () => resolve(hash.digest('hex')))
-    stream.on('error', reject)
-  })
-}
-
 async function checkForUpdates(onStatus) {
   onStatus({ state: 'checking' })
 
@@ -128,25 +78,24 @@ async function checkForUpdates(onStatus) {
     app.getPath('temp'),
     `CineBoard-Setup-${latestVersion}.exe`,
   )
-  await fs.promises.rm(destination, { force: true })
+  const expectedDigest = normalizeDigest(asset.digest)
 
-  const download = await githubFetch(asset.url, {
-    Accept: 'application/octet-stream',
-  })
-  if (!download.ok) {
-    throw new Error(`更新下载失败（HTTP ${download.status}）。`)
-  }
-
-  const total = Number(download.headers.get('content-length')) || asset.size || 0
-  await streamToFile(download, destination, {
-    total,
-    onPercent: (percent, transferred) => {
+  await downloadFile({
+    url: asset.url,
+    destination,
+    totalSize: Number(asset.size),
+    expectedSha256: expectedDigest,
+    fetchImpl: getFetch(),
+    headers: { 'X-GitHub-Api-Version': '2022-11-28' },
+    onProgress: (progress) => {
       onStatus({
         state: 'downloading',
         version: latestVersion,
-        percent,
-        transferred,
-        total,
+        percent: progress.percent ?? 0,
+        transferred: progress.transferred,
+        total: progress.total,
+        speed: progress.speed,
+        etaSeconds: progress.etaSeconds,
       })
     },
   })
@@ -155,18 +104,6 @@ async function checkForUpdates(onStatus) {
   if (asset.size && stats.size !== asset.size) {
     await fs.promises.rm(destination, { force: true })
     throw new Error('更新包大小校验失败。')
-  }
-
-  const expectedDigest = String(asset.digest || '')
-    .replace(/^sha256:/i, '')
-    .trim()
-    .toLowerCase()
-  if (expectedDigest) {
-    const actualDigest = await sha256File(destination)
-    if (actualDigest !== expectedDigest) {
-      await fs.promises.rm(destination, { force: true })
-      throw new Error('更新包完整性校验失败。')
-    }
   }
 
   pendingInstallerPath = destination
