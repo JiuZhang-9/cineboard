@@ -1035,7 +1035,9 @@ export default function BoardView({
                 data-card-id={card.id}
                 className={`board-card${
                   isSelected ? ' selected' : ''
-                }${isLinkSource ? ' link-source' : ''}`}
+                }${isLinkSource ? ' link-source' : ''}${
+                  dragging === card.id ? ' is-dragging' : ''
+                }`}
                 style={{
                   left: card.x,
                   top: card.y,

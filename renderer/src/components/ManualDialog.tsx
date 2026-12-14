@@ -206,6 +206,7 @@ export default function ManualDialog({
         </div>
 
         <div className="manual-body" role="tabpanel">
+          <div className="manual-pane" key={tab}>
           {tab === 'start' ? (
             <>
               <div className="manual-callout">
@@ -309,6 +310,7 @@ export default function ManualDialog({
               ))}
             </div>
           ) : null}
+          </div>
         </div>
 
         <div className="manual-foot">

@@ -1115,6 +1115,7 @@ export default function ReviewView({
               {selectedShot.representativeFramePath ? (
                 <div className="rep-preview">
                   <img
+                    key={selectedShot.representativeFramePath}
                     src={mediaUrl(selectedShot.representativeFramePath)}
                     alt="代表帧"
                   />

@@ -305,14 +305,23 @@ function registerIpc() {
 function registerUpdater() {
   if (!app.isPackaged) return
 
-  setTimeout(() => {
+  // 启动后自动检查一次；网络抖动（如 ERR_CONNECTION_RESET）时静默重试一次。
+  let retried = false
+  const check = () => {
     checkForUpdates(sendUpdateStatus).catch((error) => {
       sendUpdateStatus({
         state: 'error',
         message: error instanceof Error ? error.message : String(error),
       })
+      if (!retried) {
+        retried = true
+        setTimeout(() => {
+          checkForUpdates(sendUpdateStatus).catch(() => {})
+        }, 6000)
+      }
     })
-  }, 3000)
+  }
+  setTimeout(check, 3000)
 }
 
 app.whenReady().then(() => {

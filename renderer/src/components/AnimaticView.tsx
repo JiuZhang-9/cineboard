@@ -246,7 +246,7 @@ export default function AnimaticView({
       <section className="animatic-stage">
         <div className="animatic-screen">
           {currentClip && frameUrl(currentClip.shot)
-            ? <img src={frameUrl(currentClip.shot)} alt={`镜头 ${currentClip.index + 1} 代表帧`} />
+            ? <img key={currentClip.shot.id} src={frameUrl(currentClip.shot)} alt={`镜头 ${currentClip.index + 1} 代表帧`} />
             : <div className="animatic-placeholder"><span>{String((currentClip?.index || 0) + 1).padStart(2, '0')}</span><p>未设置代表帧</p></div>}
           <div className="animatic-screen-meta">
             <span>SHOT {String((currentClip?.index || 0) + 1).padStart(2, '0')}</span>

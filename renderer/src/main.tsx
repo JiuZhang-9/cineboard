@@ -4,6 +4,7 @@ import App from './App'
 import './styles.css'
 import './review.css'
 import './board.css'
+import './motion.css'
 
 const initialTheme = localStorage.getItem('cineboard.theme.v1') === 'light' ? 'light' : 'dark'
 document.documentElement.dataset.theme = initialTheme

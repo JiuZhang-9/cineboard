@@ -283,9 +283,11 @@ export default function GuidedTour({ steps, onClose }: GuidedTourProps) {
           </button>
         </div>
 
-        <h3 className="tour-title">{step.title}</h3>
-        <p className="tour-body">{step.body}</p>
-        {step.hint ? <p className="tour-hint">{step.hint}</p> : null}
+        <div className="tour-content" key={step.id}>
+          <h3 className="tour-title">{step.title}</h3>
+          <p className="tour-body">{step.body}</p>
+          {step.hint ? <p className="tour-hint">{step.hint}</p> : null}
+        </div>
 
         <div className="tour-foot">
           <button
