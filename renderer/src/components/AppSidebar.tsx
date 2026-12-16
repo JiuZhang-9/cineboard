@@ -58,7 +58,6 @@ export default function AppSidebar({
   onNavigate,
   onOpenRecent,
 }: AppSidebarProps) {
-  const workspaceEnabled = Boolean(project) && !busy
   return (
     <aside
       className={`app-sidebar${collapsed ? ' is-collapsed' : ''}`}
@@ -76,12 +75,10 @@ export default function AppSidebar({
             <span>C</span>
             <i />
           </span>
-          {!collapsed ? (
-            <span className="brand-copy">
-              <strong>CineBoard</strong>
-              <small>{version ? `v${version} · Film Workbench` : 'Film Workbench'}</small>
-            </span>
-          ) : null}
+          <span className={`brand-copy${collapsed ? ' is-collapsed' : ''}`}>
+            <strong>CineBoard</strong>
+            <small>{version ? `v${version} · Film Workbench` : 'Film Workbench'}</small>
+          </span>
         </button>
         <button
           type="button"
@@ -97,7 +94,7 @@ export default function AppSidebar({
 
       <div className="sidebar-body">
         <div className="sidebar-section">
-          {!collapsed ? <span className="sidebar-label">工作区</span> : null}
+          <span className={`sidebar-label${collapsed ? ' is-collapsed' : ''}`}>工作区</span>
           <button
             type="button"
             className={`sidebar-nav-item${currentView === 'home' ? ' is-active' : ''}`}
@@ -124,27 +121,30 @@ export default function AppSidebar({
                 data-tour={`nav-${item.view}`}
                 className={`sidebar-nav-item${currentView === item.view ? ' is-active' : ''}`}
                 onClick={() => onNavigate(item.view)}
-                title={item.label}
-                disabled={!workspaceEnabled}
+                title={project ? item.label : `${item.label}（打开上次的工程）`}
+                disabled={busy}
                 aria-current={currentView === item.view ? 'page' : undefined}
               >
                 <span className="sidebar-icon"><Icon size={18} weight={currentView === item.view ? 'fill' : 'regular'} /></span>
-                {!collapsed ? (
-                  <span className="sidebar-nav-copy">
-                    <strong>{item.label}</strong>
-                    <small>{item.hint}</small>
+                <span
+                  className={`sidebar-nav-copy${collapsed ? ' is-collapsed' : ''}`}
+                  aria-hidden={collapsed || undefined}
+                >
+                  <strong>{item.label}</strong>
+                  <small>{item.hint}</small>
+                </span>
+                {project && item.view === 'review' ? (
+                  <span className={`sidebar-count${collapsed ? ' is-collapsed' : ''}`}>
+                    {project.shots.length}
                   </span>
-                ) : null}
-                {!collapsed && project && item.view === 'review' ? (
-                  <span className="sidebar-count">{project.shots.length}</span>
                 ) : null}
               </button>
             )
           })}
         </div>
 
-        {project && !collapsed ? (
-          <div className="sidebar-project">
+        {project ? (
+          <div className={`sidebar-project${collapsed ? ' is-collapsed' : ''}`}>
             <span className="sidebar-label">当前工程</span>
             <div className="sidebar-project-main">
               <span className="sidebar-project-thumb">
@@ -163,8 +163,8 @@ export default function AppSidebar({
           </div>
         ) : null}
 
-        {!collapsed && recentProjects.length > 0 ? (
-          <div className="sidebar-section sidebar-recent-section">
+        {recentProjects.length > 0 ? (
+          <div className={`sidebar-section sidebar-recent-section${collapsed ? ' is-collapsed' : ''}`}>
             <span className="sidebar-label">最近项目</span>
             <div className="sidebar-recents">
               {recentProjects.slice(0, 4).map((recent) => (
@@ -196,7 +196,7 @@ export default function AppSidebar({
 
       <div className="sidebar-footer">
         <HardDrives size={15} weight="regular" />
-        {!collapsed ? <span>本地工作区</span> : null}
+        <span className={collapsed ? ' is-collapsed' : ''}>本地工作区</span>
       </div>
     </aside>
   )

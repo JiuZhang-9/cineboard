@@ -7,22 +7,34 @@ const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const ANALYSIS_FIELDS = ['shotSize', 'cameraMove', 'tags', 'notes'];
 
-function normalizeEndpoint(value = DEFAULT_ENDPOINT) {
+function normalizeEndpoint(value = DEFAULT_ENDPOINT, options = {}) {
   let url;
   try {
     url = new URL(String(value || DEFAULT_ENDPOINT).trim());
   } catch {
-    throw new Error('本地模型地址无效，请输入例如 http://127.0.0.1:11434');
+    throw new Error('模型服务地址无效，请输入例如 http://127.0.0.1:11434');
   }
   const hostname = url.hostname.toLowerCase();
-  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname)) {
-    throw new Error('为保护素材，只允许连接本机 HTTP 模型服务');
+  const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('模型服务地址只支持 http / https');
+  }
+  if (!loopback && !options.allowRemote) {
+    throw new Error('为保护素材，本机模式只允许连接回环地址；要使用云端接口，请在设置里切换到「云端接口」并填写 API Key');
+  }
+  if (!loopback && !String(options.apiKey || '').trim()) {
+    throw new Error('连接云端接口需要先填写 API Key');
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new Error('本地模型地址不能包含账号、查询参数或锚点');
+    throw new Error('模型服务地址不能包含账号、查询参数或锚点');
   }
   const pathname = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '');
   return `${url.origin}${pathname}`;
+}
+
+function authHeaders(apiKey) {
+  const key = String(apiKey || '').trim();
+  return key ? { Authorization: `Bearer ${key}` } : {};
 }
 
 function cleanText(value, maxLength) {
@@ -82,7 +94,7 @@ async function fetchWithTimeout(url, options, timeoutMs, fetchImpl) {
   try {
     return await fetchImpl(url, { ...options, signal: controller.signal });
   } catch (error) {
-    if (error && error.name === 'AbortError') throw new Error('本地模型响应超时，请确认服务正在运行');
+    if (error && error.name === 'AbortError') throw new Error('模型响应超时，请确认服务正在运行');
     throw error;
   } finally {
     clearTimeout(timer);
@@ -106,15 +118,15 @@ async function readError(response) {
 }
 
 async function listLocalModels(endpoint = DEFAULT_ENDPOINT, options = {}) {
-  const base = normalizeEndpoint(endpoint);
+  const base = normalizeEndpoint(endpoint, options);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
-  if (typeof fetchImpl !== 'function') throw new Error('当前运行环境不支持本地模型请求');
+  if (typeof fetchImpl !== 'function') throw new Error('当前运行环境不支持模型请求');
   const response = await fetchWithTimeout(`${base}/v1/models`, {
-    headers: { Accept: 'application/json' },
-  }, 5000, fetchImpl);
+    headers: { Accept: 'application/json', ...authHeaders(options.apiKey) },
+  }, 8000, fetchImpl);
   if (!response.ok) {
     const detail = await readError(response);
-    throw new Error(`无法读取本地模型列表（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
+    throw new Error(`无法读取模型列表（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
   }
   const body = await response.json();
   const rows = Array.isArray(body) ? body : body.data || body.models || [];
@@ -129,13 +141,13 @@ function imageMime(filePath, buffer) {
   const ext = path.extname(filePath).toLowerCase();
   if (ext === '.png') return 'image/png';
   if (['.jpg', '.jpeg'].includes(ext)) return 'image/jpeg';
-  throw new Error('本地视觉分析仅支持 PNG 或 JPEG 代表帧');
+  throw new Error('视觉分析仅支持 PNG 或 JPEG 代表帧');
 }
 
 async function analyzeShot(options) {
-  const base = normalizeEndpoint(options.endpoint || DEFAULT_ENDPOINT);
+  const base = normalizeEndpoint(options.endpoint || DEFAULT_ENDPOINT, options);
   const model = cleanText(options.model, 200);
-  if (!model) throw new Error('请选择本地视觉模型');
+  if (!model) throw new Error('请先在设置里选择视觉模型');
   if (!options.imagePath) throw new Error('请先为当前镜头设置代表帧');
   const stat = await fs.stat(options.imagePath);
   if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_IMAGE_BYTES) {
@@ -143,10 +155,14 @@ async function analyzeShot(options) {
   }
   const image = await fs.readFile(options.imagePath);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
-  if (typeof fetchImpl !== 'function') throw new Error('当前运行环境不支持本地模型请求');
+  if (typeof fetchImpl !== 'function') throw new Error('当前运行环境不支持模型请求');
   const response = await fetchWithTimeout(`${base}/v1/chat/completions`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...authHeaders(options.apiKey),
+    },
     body: JSON.stringify({
       model,
       temperature: 0.2,
@@ -163,7 +179,7 @@ async function analyzeShot(options) {
   }, options.timeoutMs || 180000, fetchImpl);
   if (!response.ok) {
     const detail = await readError(response);
-    throw new Error(`本地模型分析失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
+    throw new Error(`视觉模型分析失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`);
   }
   const body = await response.json();
   const message = body.choices?.[0]?.message || body.message;

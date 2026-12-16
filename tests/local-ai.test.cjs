@@ -16,9 +16,45 @@ const {
 test('normalizeEndpoint accepts only local HTTP services and normalizes /v1', () => {
   assert.equal(normalizeEndpoint('http://127.0.0.1:11434/v1/'), 'http://127.0.0.1:11434');
   assert.equal(normalizeEndpoint('http://localhost:1234'), 'http://localhost:1234');
-  assert.throws(() => normalizeEndpoint('https://example.com'), /只允许连接本机/);
-  assert.throws(() => normalizeEndpoint('http://192.168.1.20:11434'), /只允许连接本机/);
+  assert.throws(() => normalizeEndpoint('https://example.com'), /回环地址/);
+  assert.throws(() => normalizeEndpoint('http://192.168.1.20:11434'), /回环地址/);
   assert.throws(() => normalizeEndpoint('http://user:secret@localhost:11434'), /不能包含账号/);
+});
+
+test('normalizeEndpoint allows https cloud endpoints only with an API key', () => {
+  assert.equal(
+    normalizeEndpoint('https://api.example.com/v1/', { allowRemote: true, apiKey: 'sk-test' }),
+    'https://api.example.com',
+  );
+  assert.throws(
+    () => normalizeEndpoint('https://api.example.com', { allowRemote: true }),
+    /API Key/,
+  );
+  assert.throws(
+    () => normalizeEndpoint('https://api.example.com', { apiKey: 'sk-test' }),
+    /云端接口/,
+  );
+});
+
+test('cloud mode sends the API key as a Bearer header to OpenAI-compatible endpoints', async (t) => {
+  const headersSeen = [];
+  const server = http.createServer(async (req, res) => {
+    headersSeen.push({ url: req.url, authorization: req.headers.authorization || '' });
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/models') {
+      res.end(JSON.stringify({ data: [{ id: 'vision-large' }] }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const address = server.address();
+  const endpoint = `http://127.0.0.1:${address.port}`;
+  const rows = await listLocalModels(endpoint, { apiKey: 'sk-secret', allowRemote: true });
+  assert.deepEqual(rows, ['vision-large']);
+  assert.equal(headersSeen[0].authorization, 'Bearer sk-secret');
 });
 
 test('parseAnalysis extracts validated fields from fenced JSON', () => {

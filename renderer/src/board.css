@@ -219,6 +219,20 @@
   opacity: 1;
 }
 
+.board-connection-label {
+  fill: var(--cyan);
+  font-size: 9px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.board-connection-label.selected {
+  fill: var(--accent);
+}
+
 .board-connection-hit {
   fill: none;
   stroke: transparent;

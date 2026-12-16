@@ -2033,3 +2033,18 @@ kbd {
 .ai-hint button:active {
   transform: scale(0.96);
 }
+
+.settings-provider-row {
+  margin-bottom: 9px;
+}
+
+.settings-warning {
+  margin: 9px 0 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--radius-xs);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 10px;
+  line-height: 1.7;
+}

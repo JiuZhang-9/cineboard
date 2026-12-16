@@ -176,6 +176,7 @@ export default function App() {
   const [activityTick, setActivityTick] = useState(0)
   const [reviewIntent, setReviewIntent] = useState<ReviewIntent | null>(null)
   const intentNonceRef = useRef(0)
+  const autoOpenedRef = useRef(false)
 
   useEffect(() => {
     let disposed = false
@@ -393,10 +394,30 @@ export default function App() {
 
   useEffect(() => {
     let disposed = false
-    api?.getLaunchProject().then((launchProject) => {
-      if (disposed || !launchProject) return
-      applyProject(launchProject)
-      setWorkspaceView('review')
+    api?.getLaunchProject().then(async (launchProject) => {
+      if (disposed) return
+      if (launchProject) {
+        applyProject(launchProject)
+        setWorkspaceView('review')
+        return
+      }
+      // 没有命令行指定的工程时，自动打开最近的一个，避免停在灰色空状态。
+      if (autoOpenedRef.current) return
+      autoOpenedRef.current = true
+      const recent = readRecentProjects()[0]
+      if (!recent) return
+      try {
+        const opened = await api.openProject(recent.dir)
+        if (disposed) return
+        applyProject(opened)
+        setWorkspaceView('review')
+      } catch (error) {
+        if (disposed) return
+        const message = error instanceof Error ? error.message : ''
+        if (message.includes('影片不存在')) {
+          setNotice('上次工程的原片不在原位置：可从项目库打开它并重新定位。')
+        }
+      }
     })
     return () => {
       disposed = true
@@ -635,7 +656,19 @@ export default function App() {
           if (project) void handleBackToHome()
         }}
         onNavigate={(view) => {
-          if (project) navigateWorkspace(view)
+          if (project) {
+            navigateWorkspace(view)
+            return
+          }
+          const recent = recentProjects[0]
+          if (!recent) {
+            setNotice('还没有工程：先在项目库「新建项目」或「载入示例」。')
+            return
+          }
+          void (async () => {
+            await openProjectAt(recent.dir)
+            setWorkspaceView(view)
+          })()
         }}
         onOpenRecent={(recent) => void openProjectAt(recent.dir)}
       />

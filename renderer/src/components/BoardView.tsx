@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import type {
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
@@ -480,6 +481,33 @@ export default function BoardView({
           annotations: current.annotations.map((item) =>
             item.id === annotationId
               ? { ...item, text: text.trim() }
+              : item,
+          ),
+        },
+        true,
+      )
+    },
+    [commitBoard],
+  )
+
+  const editConnectionLabel = useCallback(
+    (connectionId: string) => {
+      const current = boardRef.current
+      const connection = current.connections.find(
+        (item) => item.id === connectionId,
+      )
+      if (!connection) return
+      const text = window.prompt(
+        '连线备注（这两镜的关系，如「因果」「并列」「闪回」）',
+        connection.label,
+      )
+      if (text === null) return
+      commitBoard(
+        {
+          ...current,
+          connections: current.connections.map((item) =>
+            item.id === connectionId
+              ? { ...item, label: text.trim() }
               : item,
           ),
         },
@@ -1165,6 +1193,18 @@ export default function BoardView({
                     d={path}
                     markerEnd="url(#board-arrow)"
                   />
+                  {connection.label ? (
+                    <text
+                      x={(x1 + x2) / 2}
+                      y={(y1 + y2) / 2 - 10}
+                      textAnchor="middle"
+                      className={`board-connection-label${
+                        isSelected ? ' selected' : ''
+                      }`}
+                    >
+                      {connection.label}
+                    </text>
+                  ) : null}
                 </g>
               )
             })}
@@ -1286,15 +1326,16 @@ export default function BoardView({
         </div>
       </div>
 
-      {contextMenu ? (
-        <div
-          className="board-context-menu"
-          data-context-menu
-          style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 200),
-            top: Math.min(contextMenu.y, window.innerHeight - 260),
-          }}
-        >
+      {contextMenu
+        ? createPortal(
+            <div
+              className="board-context-menu"
+              data-context-menu
+              style={{
+                left: Math.min(contextMenu.x, window.innerWidth - 200),
+                top: Math.min(contextMenu.y, window.innerHeight - 280),
+              }}
+            >
           {contextMenu.target?.type === 'card' ? (
             <>
               <button
@@ -1366,18 +1407,31 @@ export default function BoardView({
           ) : null}
 
           {contextMenu.target?.type === 'connection' ? (
-            <button
-              type="button"
-              className="danger"
-              onClick={() => {
-                if (contextMenu.target?.type === 'connection') {
-                  removeItem(contextMenu.target)
-                }
-                closeContextMenu()
-              }}
-            >
-              删除连线
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'connection') {
+                    editConnectionLabel(contextMenu.target.id)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                编辑连线备注
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'connection') {
+                    removeItem(contextMenu.target)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                删除连线
+              </button>
+            </>
           ) : null}
 
           {contextMenu.target?.type === 'annotation' ? (
@@ -1457,8 +1511,9 @@ export default function BoardView({
               </button>
             </>
           ) : null}
-        </div>
-      ) : null}
+            </div>,
+            document.body,
+          ) : null}
     </div>
   )
 }

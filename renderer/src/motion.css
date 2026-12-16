@@ -140,6 +140,23 @@
 
 /* ---------- View transitions ---------- */
 
+.app-shell {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.app-sidebar {
+  width: var(--sidebar-width);
+  overflow: hidden;
+  transition:
+    width 280ms var(--ease-out-expo),
+    background-color var(--dur-3) var(--ease-out),
+    border-color var(--dur-3) var(--ease-out);
+}
+
+.app-sidebar::after {
+  right: 0;
+}
+
 .review-view,
 .board-view,
 .animatic-view,
@@ -204,7 +221,6 @@ textarea:focus {
 
 .icon-button svg,
 .icon-action svg,
-.sidebar-collapse svg,
 .theme-toggle svg {
   transition: transform var(--dur-3) var(--ease-out-back);
 }
@@ -213,15 +229,10 @@ textarea:focus {
   transform: rotate(-40deg);
 }
 
-.sidebar-collapse:hover svg {
-  transform: rotate(180deg);
-}
-
 /* ---------- App shell / theme switch ---------- */
 
 .app-shell,
 .app-main,
-.app-sidebar,
 .topbar,
 .statusbar,
 .workspace-content,
@@ -289,14 +300,6 @@ textarea:focus {
   will-change: background-color;
 }
 
-.sidebar-nav-item .sidebar-icon svg {
-  transition: transform var(--dur-2) var(--ease-out-back);
-}
-
-.sidebar-nav-item:hover:not(:disabled) .sidebar-icon svg {
-  transform: translateX(1px);
-}
-
 .sidebar-nav-item.is-active::before {
   transform-origin: top center;
   animation: content-in var(--dur-3) var(--ease-out-expo) both;
@@ -346,6 +349,54 @@ textarea:focus {
 
 .sidebar-footer {
   transition: color var(--dur-2) ease;
+}
+
+/* ---------- Sidebar collapse motion ---------- */
+
+.brand-copy,
+.sidebar-nav-copy,
+.sidebar-label,
+.sidebar-count,
+.sidebar-footer span {
+  transition: opacity 150ms var(--ease-out);
+}
+
+.app-sidebar.is-collapsed .sidebar-nav-item {
+  gap: 0;
+}
+
+.app-sidebar .is-collapsed {
+  opacity: 0;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sidebar-project,
+.sidebar-recent-section {
+  overflow: hidden;
+  transition:
+    opacity 200ms var(--ease-out),
+    max-height 260ms var(--ease-out-expo),
+    margin-top 260ms var(--ease-out-expo),
+    padding 260ms var(--ease-out-expo),
+    border-color 260ms var(--ease-out);
+  max-height: 360px;
+}
+
+.app-sidebar.is-collapsed .sidebar-project,
+.app-sidebar.is-collapsed .sidebar-recent-section {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0 !important;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-color: transparent;
+  pointer-events: none;
 }
 
 /* ---------- Workflow bar ---------- */

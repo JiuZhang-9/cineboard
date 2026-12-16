@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Compass } from '@phosphor-icons/react'
-
-const ENDPOINT_KEY = 'cineboard.localAi.endpoint'
-const MODEL_KEY = 'cineboard.localAi.model'
-const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434'
+import {
+  aiRequestOptions,
+  DEFAULT_CLOUD_ENDPOINT,
+  DEFAULT_LOCAL_ENDPOINT,
+  readAiSettings,
+  writeAiSettings,
+  type AiProviderKind,
+  type AiSettings,
+} from '../ai-settings'
 
 type SettingsDialogProps = {
   open: boolean
@@ -34,12 +39,7 @@ export default function SettingsDialog({
   onClose,
 }: SettingsDialogProps) {
   const api = window.cineboardApi
-  const [endpoint, setEndpoint] = useState(
-    () => localStorage.getItem(ENDPOINT_KEY) || DEFAULT_ENDPOINT,
-  )
-  const [model, setModel] = useState(
-    () => localStorage.getItem(MODEL_KEY) || '',
-  )
+  const [ai, setAi] = useState<AiSettings>(() => readAiSettings())
   const [models, setModels] = useState<string[]>([])
   const [aiStatus, setAiStatus] = useState('')
   const [testing, setTesting] = useState(false)
@@ -78,26 +78,32 @@ export default function SettingsDialog({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [open, onClose])
 
-  const persistAi = (nextEndpoint: string, nextModel: string) => {
-    localStorage.setItem(ENDPOINT_KEY, nextEndpoint)
-    localStorage.setItem(MODEL_KEY, nextModel)
+  const persistAi = (patch: Partial<AiSettings>) => {
+    setAi(writeAiSettings(patch))
   }
 
   const testModels = async () => {
     if (!api || testing) return
     setTesting(true)
-    setAiStatus('正在连接本机模型服务…')
+    setAiStatus(ai.provider === 'cloud' ? '正在请求云端接口…' : '正在连接本机模型服务…')
     try {
-      const rows = await api.listLocalAiModels(endpoint)
+      const requestOptions = aiRequestOptions(ai)
+      const rows = await api.listLocalAiModels(requestOptions.endpoint, {
+        apiKey: requestOptions.apiKey,
+        allowRemote: requestOptions.allowRemote,
+      })
       setModels(rows)
       if (rows.length) {
-        if (!rows.includes(model)) {
-          setModel(rows[0])
-          persistAi(endpoint, rows[0])
+        if (!rows.includes(ai.model)) {
+          persistAi({ model: rows[0] })
         }
         setAiStatus(`连接成功，发现 ${rows.length} 个视觉模型。`)
       } else {
-        setAiStatus('服务已连接，但没有可用视觉模型。试试 `ollama pull llava`。')
+        setAiStatus(
+          ai.provider === 'cloud'
+            ? '接口已连通，但模型列表为空。请确认该 API 提供的是 OpenAI 兼容的视觉模型。'
+            : '服务已连接，但没有可用视觉模型。试试 `ollama pull llava`。',
+        )
       }
     } catch (reason) {
       setModels([])
@@ -209,27 +215,74 @@ export default function SettingsDialog({
         </section>
 
         <section className="settings-section">
-          <h3>本地视觉模型（AI 分析）</h3>
+          <h3>视觉模型（AI 分析）</h3>
+          <div className="settings-row settings-provider-row">
+            <span className="settings-label">接口类型</span>
+            <div className="settings-segmented">
+              <button
+                type="button"
+                className={ai.provider === 'local' ? 'is-active' : ''}
+                onClick={() => {
+                  const nextProvider: AiProviderKind = 'local'
+                  const swapEndpoint =
+                    ai.endpoint === DEFAULT_CLOUD_ENDPOINT
+                      ? DEFAULT_LOCAL_ENDPOINT
+                      : ai.endpoint
+                  persistAi({ provider: nextProvider, endpoint: swapEndpoint })
+                  setModels([])
+                  setAiStatus('')
+                }}
+              >
+                本机服务
+              </button>
+              <button
+                type="button"
+                className={ai.provider === 'cloud' ? 'is-active' : ''}
+                onClick={() => {
+                  const nextProvider: AiProviderKind = 'cloud'
+                  const swapEndpoint =
+                    ai.endpoint === DEFAULT_LOCAL_ENDPOINT
+                      ? DEFAULT_CLOUD_ENDPOINT
+                      : ai.endpoint
+                  persistAi({ provider: nextProvider, endpoint: swapEndpoint })
+                  setModels([])
+                  setAiStatus('')
+                }}
+              >
+                云端接口（API Key）
+              </button>
+            </div>
+          </div>
           <div className="settings-grid">
             <label className="settings-field">
               <span>服务地址</span>
               <input
-                value={endpoint}
-                onChange={(event) => {
-                  setEndpoint(event.target.value)
-                  persistAi(event.target.value, model)
-                }}
-                placeholder="http://127.0.0.1:11434"
+                value={ai.endpoint}
+                onChange={(event) => persistAi({ endpoint: event.target.value })}
+                placeholder={
+                  ai.provider === 'cloud'
+                    ? 'https://api.openai.com/v1（或任意 OpenAI 兼容地址）'
+                    : 'http://127.0.0.1:11434'
+                }
               />
             </label>
+            {ai.provider === 'cloud' ? (
+              <label className="settings-field">
+                <span>API Key</span>
+                <input
+                  type="password"
+                  value={ai.apiKey}
+                  onChange={(event) => persistAi({ apiKey: event.target.value })}
+                  placeholder="sk-…（只保存在本机）"
+                  autoComplete="off"
+                />
+              </label>
+            ) : null}
             <label className="settings-field">
               <span>视觉模型</span>
               <select
-                value={model}
-                onChange={(event) => {
-                  setModel(event.target.value)
-                  persistAi(endpoint, event.target.value)
-                }}
+                value={ai.model}
+                onChange={(event) => persistAi({ model: event.target.value })}
               >
                 <option value="">
                   {models.length ? '请选择' : '尚未读取'}
@@ -251,11 +304,17 @@ export default function SettingsDialog({
             </button>
           </div>
           {aiStatus ? <p className="settings-status">{aiStatus}</p> : null}
-          <p className="settings-help">
-            AI 分析走本机服务，素材不会上传。以 Ollama 为例：安装后运行{' '}
-            <code>ollama serve</code>，再拉一个视觉模型（如{' '}
-            <code>ollama pull llava</code>），地址保持默认即可；模型需要支持图片输入。
-          </p>
+          {ai.provider === 'cloud' ? (
+            <p className="settings-warning">
+              已选云端接口：分析时镜头代表帧会通过你的 API Key 发送给该服务商；请自行确认服务商的隐私条款。API Key 只保存在本机。
+            </p>
+          ) : (
+            <p className="settings-help">
+              本机模式素材不出电脑。以 Ollama 为例：安装后运行{' '}
+              <code>ollama serve</code>，再拉一个支持图片输入的视觉模型（如{' '}
+              <code>ollama pull llava</code>），地址保持默认即可。想要更强效果可切到「云端接口」填入你的 API Key。
+            </p>
+          )}
         </section>
 
         <section className="settings-section">

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Project, Shot } from '../types'
+import {
+  aiRequestOptions,
+  readAiSettings,
+  writeAiSettings,
+  type AiSettings,
+} from '../ai-settings'
 
 type AiDialogProps = {
   project: Project
@@ -10,10 +16,6 @@ type AiDialogProps = {
   onNotice: (message: string) => void
   onOpenSettings?: () => void
 }
-
-const ENDPOINT_KEY = 'cineboard.localAi.endpoint'
-const MODEL_KEY = 'cineboard.localAi.model'
-const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434'
 
 function formatAiError(reason: unknown): string {
   const message = reason instanceof Error ? reason.message : String(reason)
@@ -30,10 +32,7 @@ export default function AiDialog({
   onOpenSettings,
 }: AiDialogProps) {
   const api = window.cineboardApi
-  const [endpoint, setEndpoint] = useState(
-    () => localStorage.getItem(ENDPOINT_KEY) || DEFAULT_ENDPOINT,
-  )
-  const [model, setModel] = useState(() => localStorage.getItem(MODEL_KEY) || '')
+  const [ai, setAi] = useState<AiSettings>(() => readAiSettings())
   const [models, setModels] = useState<string[]>([])
   const [loadingModels, setLoadingModels] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
@@ -46,17 +45,29 @@ export default function AiDialog({
     setLoadingModels(true)
     setError('')
     try {
-      const rows = await api.listLocalAiModels(endpoint)
+      const requestOptions = aiRequestOptions(ai)
+      const rows = await api.listLocalAiModels(requestOptions.endpoint, {
+        apiKey: requestOptions.apiKey,
+        allowRemote: requestOptions.allowRemote,
+      })
       setModels(rows)
-      if (rows.length && !rows.includes(model)) setModel(rows[0])
-      if (!rows.length) setError('本机模型服务已连接，但没有可用视觉模型。')
+      if (rows.length && !rows.includes(ai.model)) {
+        setAi(writeAiSettings({ model: rows[0] }))
+      }
+      if (!rows.length) {
+        setError(
+          ai.provider === 'cloud'
+            ? '云端接口已连通，但没有返回可用模型。'
+            : '本机模型服务已连接，但没有可用视觉模型。',
+        )
+      }
     } catch (reason) {
       setModels([])
       setError(formatAiError(reason))
     } finally {
       setLoadingModels(false)
     }
-  }, [api, endpoint, model])
+  }, [api, ai])
 
   useEffect(() => {
     void refreshModels()
@@ -65,9 +76,8 @@ export default function AiDialog({
   }, [])
 
   useEffect(() => {
-    localStorage.setItem(ENDPOINT_KEY, endpoint)
-    localStorage.setItem(MODEL_KEY, model)
-  }, [endpoint, model])
+    writeAiSettings(ai)
+  }, [ai])
 
   const analyze = async () => {
     if (!api || analyzing) return
@@ -75,15 +85,18 @@ export default function AiDialog({
     setError('')
     setResult(null)
     try {
+      const requestOptions = aiRequestOptions(ai)
       const analysis = await api.analyzeShotWithLocalAi({
-        endpoint,
-        model,
+        endpoint: requestOptions.endpoint,
+        model: ai.model,
         dir: project.dir,
         shotId: shot.id,
         index: shotIndex,
+        apiKey: requestOptions.apiKey,
+        allowRemote: requestOptions.allowRemote,
       })
       setResult(analysis)
-      onNotice('本地模型分析完成，请确认后再写入标注。')
+      onNotice('模型分析完成，请确认后再写入标注。')
     } catch (reason) {
       setError(formatAiError(reason))
     } finally {
@@ -127,9 +140,13 @@ export default function AiDialog({
       <section className="dialog-card ai-dialog" onClick={(event) => event.stopPropagation()}>
         <div className="dialog-head">
           <div>
-            <span className="eyebrow">LOCAL AI</span>
-            <h2>本地视觉模型分析</h2>
-            <p>只连接本机 HTTP 服务；代表帧不会上传到网络。</p>
+            <span className="eyebrow">AI ANALYSIS</span>
+            <h2>AI 镜头分析</h2>
+            <p>
+              {ai.provider === 'cloud'
+                ? '云端接口：代表帧会通过你的 API Key 发送给该服务商。'
+                : '本机模式：代表帧不会离开这台电脑。'}
+            </p>
           </div>
           <button type="button" onClick={onClose} aria-label="关闭">×</button>
         </div>
@@ -138,14 +155,14 @@ export default function AiDialog({
           <label>
             <span>服务地址</span>
             <input
-              value={endpoint}
-              onChange={(event) => setEndpoint(event.target.value)}
-              placeholder="http://127.0.0.1:11434"
+              value={ai.endpoint}
+              onChange={(event) => setAi(writeAiSettings({ endpoint: event.target.value }))}
+              placeholder={ai.provider === 'cloud' ? 'https://api.openai.com/v1' : 'http://127.0.0.1:11434'}
             />
           </label>
           <label>
             <span>视觉模型</span>
-            <select value={model} onChange={(event) => setModel(event.target.value)}>
+            <select value={ai.model} onChange={(event) => setAi(writeAiSettings({ model: event.target.value }))}>
               <option value="">{loadingModels ? '读取中…' : models.length ? '请选择' : '没有可用模型'}</option>
               {models.map((row) => <option key={row} value={row}>{row}</option>)}
             </select>
@@ -153,14 +170,16 @@ export default function AiDialog({
           <button type="button" onClick={() => void refreshModels()} disabled={loadingModels}>
             {loadingModels ? '读取中…' : '重新读取'}
           </button>
-          <button type="button" className="primary-button" onClick={() => void analyze()} disabled={analyzing || !model}>
+          <button type="button" className="primary-button" onClick={() => void analyze()} disabled={analyzing || !ai.model}>
             {analyzing ? '分析中…' : '分析当前镜头'}
           </button>
         </div>
 
         <div className="ai-hint">
           <span>
-            连不上或没有模型？先到「设置 → 本地视觉模型」测试连接（本机 Ollama 即可）。
+            {ai.provider === 'cloud'
+              ? '想换更强的模型？到「设置」换服务地址、API Key 或模型。'
+              : '本地模型慢？切「设置 → 接口类型 → 云端接口」，填入你的 API Key 调用更强的模型。'}
           </span>
           {onOpenSettings ? (
             <button type="button" onClick={onOpenSettings}>

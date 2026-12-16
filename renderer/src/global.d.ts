@@ -104,6 +104,7 @@ declare global {
     ): () => void
     listLocalAiModels(
       endpoint: string,
+      options?: { apiKey?: string; allowRemote?: boolean },
     ): Promise<CineBoardLocalAiModel[]>
     analyzeShotWithLocalAi(input: {
       endpoint: string
@@ -111,6 +112,8 @@ declare global {
       dir: string
       shotId: string
       index: number
+      apiKey?: string
+      allowRemote?: boolean
     }): Promise<CineBoardLocalAiAnalysis>
     showItemInFolder(targetPath: string): Promise<boolean>
     confirmClose(): void

@@ -37,8 +37,8 @@ contextBridge.exposeInMainWorld('cineboardApi', {
     ipcRenderer.on('animatic:progress', handler)
     return () => ipcRenderer.removeListener('animatic:progress', handler)
   },
-  listLocalAiModels: (endpoint) =>
-    ipcRenderer.invoke('ai:list-models', endpoint),
+  listLocalAiModels: (endpoint, options) =>
+    ipcRenderer.invoke('ai:list-models', endpoint, options ?? null),
   analyzeShotWithLocalAi: (input) =>
     ipcRenderer.invoke('ai:analyze-shot', input),
   confirmClose: () => ipcRenderer.send('app:confirm-close', null),

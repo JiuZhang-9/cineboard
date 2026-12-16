@@ -275,8 +275,8 @@ function registerIpc() {
     animaticController?.abort()
   })
 
-  ipcMain.handle('ai:list-models', async (_event, endpoint) => {
-    return localAi.listLocalModels(endpoint)
+  ipcMain.handle('ai:list-models', async (_event, endpoint, options) => {
+    return localAi.listLocalModels(endpoint, options || {})
   })
 
   ipcMain.handle('ai:analyze-shot', async (_event, input) => {
@@ -288,6 +288,8 @@ function registerIpc() {
     return localAi.analyzeShot({
       endpoint: input.endpoint,
       model: input.model,
+      apiKey: input.apiKey,
+      allowRemote: input.allowRemote === true,
       imagePath: shot.representativeFramePath,
       shot,
       index: Number(input.index) || 0,
