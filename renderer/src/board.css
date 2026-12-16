@@ -104,6 +104,14 @@
   overflow: hidden;
   background: var(--bg);
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.board-viewport img,
+.board-annotation,
+.board-group-head {
+  -webkit-user-drag: none;
 }
 
 .board-viewport::before {
@@ -379,6 +387,45 @@
   padding: 4px 7px;
   font-family: var(--font-mono);
   opacity: 0.72;
+}
+
+.board-context-menu {
+  position: fixed;
+  z-index: 30;
+  min-width: 172px;
+  display: grid;
+  gap: 1px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-panel);
+  animation: content-in 140ms var(--ease-out) both;
+}
+
+.board-context-menu button {
+  height: 27px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  color: var(--text-soft);
+  font-size: 11px;
+  text-align: left;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.board-context-menu button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.board-context-menu button.danger {
+  color: var(--danger);
+}
+
+.board-context-menu button.danger:hover {
+  background: var(--danger-soft);
 }
 
 @media (max-width: 1240px) {

@@ -1843,3 +1843,193 @@ kbd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ---------- Settings dialog ---------- */
+
+.settings-card {
+  width: min(720px, 100%);
+}
+
+.settings-section {
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.settings-section + .settings-section {
+  margin-top: 9px;
+}
+
+.settings-section h3 {
+  margin: 0 0 9px;
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-label {
+  flex: none;
+  min-width: 72px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.settings-value {
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.settings-path {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+
+.settings-segmented button {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.settings-segmented button:hover {
+  color: var(--text);
+}
+
+.settings-segmented button.is-active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.settings-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.settings-check input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.settings-check span {
+  display: grid;
+  gap: 1px;
+}
+
+.settings-check strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.settings-check small {
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.settings-field {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.settings-field input,
+.settings-field select {
+  width: 100%;
+  min-width: 0;
+  height: 29px;
+  font-size: 10.5px;
+}
+
+.settings-status {
+  margin: 9px 0 0;
+  color: var(--text-soft);
+  font-size: 10.5px;
+}
+
+.settings-help {
+  margin: 9px 0 0;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.settings-help code {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+/* ---------- AI dialog hint ---------- */
+
+.ai-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.ai-hint button {
+  flex: none;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  color: var(--text-soft);
+  font-size: 10px;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease, transform var(--dur-1) var(--ease-snap);
+}
+
+.ai-hint button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.ai-hint button:active {
+  transform: scale(0.96);
+}

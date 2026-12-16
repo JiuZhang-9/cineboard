@@ -8,6 +8,7 @@ type AiDialogProps = {
   onClose: () => void
   onApply: (patch: Partial<Shot>) => void
   onNotice: (message: string) => void
+  onOpenSettings?: () => void
 }
 
 const ENDPOINT_KEY = 'cineboard.localAi.endpoint'
@@ -26,6 +27,7 @@ export default function AiDialog({
   onClose,
   onApply,
   onNotice,
+  onOpenSettings,
 }: AiDialogProps) {
   const api = window.cineboardApi
   const [endpoint, setEndpoint] = useState(
@@ -154,6 +156,17 @@ export default function AiDialog({
           <button type="button" className="primary-button" onClick={() => void analyze()} disabled={analyzing || !model}>
             {analyzing ? '分析中…' : '分析当前镜头'}
           </button>
+        </div>
+
+        <div className="ai-hint">
+          <span>
+            连不上或没有模型？先到「设置 → 本地视觉模型」测试连接（本机 Ollama 即可）。
+          </span>
+          {onOpenSettings ? (
+            <button type="button" onClick={onOpenSettings}>
+              打开设置
+            </button>
+          ) : null}
         </div>
 
         {result ? (

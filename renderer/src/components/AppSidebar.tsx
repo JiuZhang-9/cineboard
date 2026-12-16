@@ -17,6 +17,7 @@ type AppSidebarProps = {
   currentView: AppView
   collapsed: boolean
   busy: boolean
+  version?: string
   onToggleCollapsed: () => void
   onHome: () => void
   onNavigate: (view: Exclude<AppView, 'home'>) => void
@@ -42,7 +43,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { view: 'review', label: '拉片台', hint: '切镜与标注', icon: FilmStrip },
   { view: 'board', label: '分镜墙', hint: '空间与叙事', icon: SquaresFour },
-  { view: 'animatic', label: 'Animatic', hint: '动态预演', icon: PlayCircle },
+  { view: 'animatic', label: '动态预演', hint: 'Animatic · 预演导出', icon: PlayCircle },
 ]
 
 export default function AppSidebar({
@@ -51,6 +52,7 @@ export default function AppSidebar({
   currentView,
   collapsed,
   busy,
+  version,
   onToggleCollapsed,
   onHome,
   onNavigate,
@@ -77,7 +79,7 @@ export default function AppSidebar({
           {!collapsed ? (
             <span className="brand-copy">
               <strong>CineBoard</strong>
-              <small>Film Workbench</small>
+              <small>{version ? `v${version} · Film Workbench` : 'Film Workbench'}</small>
             </span>
           ) : null}
         </button>

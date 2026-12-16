@@ -114,10 +114,17 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   gap: 9px;
   padding: 14px 18px 0;
   overflow: hidden;
+}
+
+.animatic-intro {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1.6;
 }
 
 .animatic-screen {

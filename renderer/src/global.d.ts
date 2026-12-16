@@ -121,6 +121,8 @@ declare global {
       message?: string
     }>
     installUpdate(): Promise<boolean>
+    getAutoCheckUpdates(): Promise<boolean>
+    setAutoCheckUpdates(enabled: boolean): Promise<boolean>
     onUpdateStatus(
       callback: (status: CineBoardUpdateStatus) => void,
     ): () => void

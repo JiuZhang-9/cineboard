@@ -51,6 +51,9 @@ contextBridge.exposeInMainWorld('cineboardApi', {
     ipcRenderer.invoke('shell:show-item', targetPath),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  getAutoCheckUpdates: () => ipcRenderer.invoke('update:get-auto-check'),
+  setAutoCheckUpdates: (enabled) =>
+    ipcRenderer.invoke('update:set-auto-check', enabled !== false),
   onUpdateStatus: (callback) => {
     const handler = (_event, payload) => callback(payload)
     ipcRenderer.on('update:status', handler)

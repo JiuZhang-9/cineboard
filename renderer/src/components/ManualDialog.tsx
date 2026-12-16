@@ -37,8 +37,8 @@ const FLOW_STEPS: Array<{ title: string; body: string }> = [
     body: '从左侧进入「分镜墙」，镜头会自动铺成卡片。拖动摆位、滚轮缩放、拖空白平移；用「场景组」圈段落、「连线」表关系、「批注」记想法；双击卡片可回到拉片台对应镜头。',
   },
   {
-    title: 'Animatic 预演',
-    body: '从左侧进入「Animatic」，用代表帧按镜头顺序预演并同步播放原片音频。可以选输出分辨率与帧率，点「导出 MP4」合成动态预演视频。',
+    title: '动态预演',
+    body: '从左侧进入「动态预演（Animatic）」，用代表帧按镜头顺序预演并同步播放原片音频。可以选输出分辨率与帧率，点「导出 MP4」合成动态预演视频。',
   },
   {
     title: '导出',
@@ -82,11 +82,11 @@ const SHORTCUT_GROUPS: Array<{
     ],
   },
   {
-    title: 'Animatic 与引导',
+    title: '动态预演与引导',
     items: [
-      { keys: ['空格'], label: 'Animatic 播放 / 暂停' },
+      { keys: ['空格'], label: '动态预演 播放 / 暂停' },
       { keys: ['←', '→'], label: '前后移动 1 秒' },
-      { keys: ['Ctrl', 'E'], label: '导出 Animatic MP4' },
+      { keys: ['Ctrl', 'E'], label: '导出动态预演 MP4' },
       { keys: ['→', 'Enter'], label: '界面引导下一步' },
       { keys: ['Esc'], label: '跳过界面引导 / 关闭弹窗' },
     ],
@@ -94,6 +94,21 @@ const SHORTCUT_GROUPS: Array<{
 ]
 
 const FAQ_ITEMS: Array<{ question: string; answer: string }> = [
+  {
+    question: '分镜墙具体能做什么？卡片怎么操作？',
+    answer:
+      '分镜墙是把镜头摊开看叙事关系的画布：拖动卡片摆位，滚轮缩放、拖动空白平移；用「场景组」圈段落（拖住组头可整组移动）、「连线」表达镜头关系、「批注」记想法；双击卡片回到拉片台对应镜头；右键卡片或空白处有更多操作（打开镜头、从这里连线、重命名/删除场景组、编辑批注等）。删除的修改同样支持 Ctrl+Z 撤销。',
+  },
+  {
+    question: '「AI 分析」怎么接入？需要什么条件？',
+    answer:
+      '打开顶栏齿轮「设置 → 本地视觉模型」：填服务地址（默认 http://127.0.0.1:11434）后点「测试连接」读取模型并选择。以 Ollama 为例：安装后运行 ollama serve，再执行 ollama pull llava（或其他支持图片输入的模型）。之后在拉片台选中镜头、设好代表帧，点「AI 分析」即可；结果先预览，确认后才写入。',
+  },
+  {
+    question: '设置入口在哪里？',
+    answer:
+      '顶栏右侧的齿轮图标，或按 ? 打开「使用说明」旁的「设置」。设置里有主题、拉片流程条开关、新手引导重播、本地视觉模型连接测试、启动自动检查更新开关和当前工程目录。',
+  },
   {
     question: '自动切镜切得太碎，或者漏切了怎么办？',
     answer:
@@ -176,7 +191,7 @@ export default function ManualDialog({
             <span className="manual-kicker">MANUAL / 使用说明</span>
             <h2 id="manual-title">怎么用 CineBoard</h2>
             <p>
-              从导入影片到镜头表、分镜与 Animatic 的完整拉片流程。所有素材都在本机处理。
+              从导入影片到镜头表、分镜与动态预演（Animatic）的完整拉片流程。所有素材都在本机处理。
             </p>
           </div>
           <button
@@ -211,7 +226,7 @@ export default function ManualDialog({
             <>
               <div className="manual-callout">
                 <strong>一句话记住整个流程：</strong>
-                切镜 → 标注 → 代表帧 → 分镜墙 → Animatic → 导出。
+                切镜 → 标注 → 代表帧 → 分镜墙 → 动态预演 → 导出。
                 在项目库点「新建项目」导入影片（或点「载入示例」直接体验）；
                 切完镜不知道干嘛时，看顶部的「拉片流程」条，点高亮的「下一步」。
               </div>
@@ -259,7 +274,7 @@ export default function ManualDialog({
               </section>
 
               <section className="manual-block">
-                <h3>Animatic</h3>
+                <h3>动态预演（Animatic）</h3>
                 <ul>
                   <li>用镜头代表帧按时间线顺序预演，并同步播放原片音频（可取消勾选「原片音频」）。</li>
                   <li>空格播放 / 暂停，←/→ 移动 1 秒；点击或拖动时间线定位到任意镜头。</li>

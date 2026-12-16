@@ -31,7 +31,7 @@ export const REVIEW_TOUR_STEPS: TourStep[] = [
   {
     id: 'welcome',
     title: '用 1 分钟看懂拉片台',
-    body: 'CineBoard 的拉片流程只有六步：切镜 → 标注 → 代表帧 → 分镜墙 → Animatic → 导出。先认识一下界面，之后照着顶部的「拉片流程」条点「下一步」就不会迷路。',
+    body: 'CineBoard 的拉片流程只有六步：切镜 → 标注 → 代表帧 → 分镜墙 → 动态预演 → 导出。先认识一下界面，之后照着顶部的「拉片流程」条点「下一步」就不会迷路。',
     placement: 'center',
   },
   {
@@ -67,10 +67,10 @@ export const REVIEW_TOUR_STEPS: TourStep[] = [
   {
     id: 'rep-button',
     title: '代表帧：这一镜的「名片」',
-    body: '把播放头移到最想代表这一镜的画面，再点「用当前帧作代表帧」。代表帧会出现在镜头缩略图、分镜墙、Animatic 和导出的分镜里。',
+    body: '把播放头移到最想代表这一镜的画面，再点「用当前帧作代表帧」。代表帧会出现在镜头缩略图、分镜墙、动态预演和导出的分镜里。',
     target: '[data-tour="rep-button"]',
     placement: 'left',
-    hint: '设好代表帧后，「AI 分析」按钮也可用（需本机运行视觉模型，结果确认后才写入）。',
+    hint: '设好代表帧后，「AI 分析」按钮也可用（本机运行视觉模型，如 Ollama；在设置里测试连接，结果确认后才写入）。',
   },
   {
     id: 'timeline',
@@ -81,8 +81,8 @@ export const REVIEW_TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'nav',
-    title: '左侧导航：分镜墙与 Animatic',
-    body: '「分镜墙」把每个镜头铺成卡片，可拖动摆位、建场景组、连线和批注，双击卡片回到对应镜头；「Animatic」用代表帧按时间线预演，并同步播放原片音频。',
+    title: '左侧导航：分镜墙与动态预演',
+    body: '「分镜墙」把每个镜头铺成卡片：拖动摆位、建场景组、连线和批注，双击卡片回到对应镜头，右键卡片或空白处有更多操作；「动态预演（Animatic）」用代表帧按时间线预演，并同步播放原片音频。',
     target: '[data-tour="nav-board"]',
     placement: 'right',
   },
@@ -275,8 +275,8 @@ export function buildWorkflowSteps(
     {
       id: 'animatic',
       index: 5,
-      label: 'Animatic',
-      actionLabel: '打开 Animatic',
+      label: '动态预演',
+      actionLabel: '打开动态预演',
       hint: '用代表帧逐镜预演、同步原片音频，可导出 MP4。',
       done: hasAnimatic,
     },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CaretRight, ListChecks, Moon, Question, Sun } from '@phosphor-icons/react'
+import { CaretRight, Gear, ListChecks, Moon, Question, Sun } from '@phosphor-icons/react'
 import AnimaticView from './components/AnimaticView'
 import AppSidebar from './components/AppSidebar'
 import BoardView from './components/BoardView'
@@ -7,6 +7,7 @@ import GuidedTour from './components/GuidedTour'
 import HomeView from './components/HomeView'
 import ManualDialog from './components/ManualDialog'
 import ReviewView from './components/ReviewView'
+import SettingsDialog from './components/SettingsDialog'
 import WorkflowBar from './components/WorkflowBar'
 import {
   REVIEW_TOUR_STEPS,
@@ -63,7 +64,7 @@ function readSidebarCollapsed(): boolean {
 function viewLabel(view: AppView): string {
   if (view === 'review') return '拉片台'
   if (view === 'board') return '分镜墙'
-  if (view === 'animatic') return 'Animatic'
+  if (view === 'animatic') return '动态预演'
   return '项目库'
 }
 
@@ -169,6 +170,7 @@ export default function App() {
   >('saved')
   const [animaticProgress, setAnimaticProgress] = useState<number | null>(null)
   const [manualOpen, setManualOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [tourOpen, setTourOpen] = useState(false)
   const [workflowHidden, setWorkflowHidden] = useState(readWorkflowHidden)
   const [activityTick, setActivityTick] = useState(0)
@@ -627,6 +629,7 @@ export default function App() {
         currentView={currentView}
         collapsed={sidebarCollapsed}
         busy={Boolean(busyMessage)}
+        version={version}
         onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
         onHome={() => {
           if (project) void handleBackToHome()
@@ -664,6 +667,16 @@ export default function App() {
               </span>
             ) : null}
             <span className="version-pill">v{version}</span>
+            <button
+              type="button"
+              className="icon-button"
+              data-tour="settings-button"
+              onClick={() => setSettingsOpen(true)}
+              title="设置（外观 / 引导 / 本地模型 / 更新）"
+              aria-label="打开设置"
+            >
+              <Gear size={16} weight="regular" />
+            </button>
             {project ? (
               <button
                 type="button"
@@ -785,7 +798,8 @@ export default function App() {
                   onRelinkOriginal={() => void handleRelinkOriginal()}
                   onNotice={setNotice}
                   onOpenHelp={() => setManualOpen(true)}
-                  overlayOpen={manualOpen || tourOpen}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  overlayOpen={manualOpen || tourOpen || settingsOpen}
                   intent={reviewIntent}
                   onIntentHandled={() => setReviewIntent(null)}
                   onExported={() =>
@@ -841,6 +855,27 @@ export default function App() {
         canStartTour={Boolean(project)}
         onStartTour={openTour}
         onClose={() => setManualOpen(false)}
+      />
+
+      <SettingsDialog
+        open={settingsOpen}
+        version={version}
+        theme={theme}
+        onThemeChange={setTheme}
+        showWorkflowBar={!workflowHidden}
+        onToggleWorkflowBar={(show) => {
+          setWorkflowHidden(!show)
+          writeWorkflowHidden(!show)
+        }}
+        canStartTour={Boolean(project)}
+        onReplayTour={openTour}
+        projectDir={project?.dir ?? null}
+        onShowProjectDir={
+          project && api
+            ? () => void api.showItemInFolder(project.dir)
+            : undefined
+        }
+        onClose={() => setSettingsOpen(false)}
       />
 
       {tourOpen ? (

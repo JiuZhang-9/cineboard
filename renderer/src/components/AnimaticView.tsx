@@ -211,7 +211,7 @@ export default function AnimaticView({
   }, [totalDuration, playing, exportVideo]);
 
   if (!clips.length) {
-    return <main className="animatic-empty"><h1>还没有镜头</h1><p>请先在拉片台导入影片并完成切镜。</p><button onClick={onBack}>返回拉片台</button></main>;
+    return <main className="animatic-empty"><h1>动态预演还没有镜头</h1><p>先在拉片台完成切镜和代表帧，再来这里预演节奏。</p><button onClick={onBack}>返回拉片台</button></main>;
   }
 
   const timelineWidth = Math.max(900, totalDuration * 80 * zoom);
@@ -244,6 +244,9 @@ export default function AnimaticView({
       </header>
 
       <section className="animatic-stage">
+        <p className="animatic-intro">
+          动态预演（Animatic）：把每个镜头的代表帧按顺序连播，检查节奏与衔接；可同步原片音频，并导出 MP4。
+        </p>
         <div className="animatic-screen">
           {currentClip && frameUrl(currentClip.shot)
             ? <img key={currentClip.shot.id} src={frameUrl(currentClip.shot)} alt={`镜头 ${currentClip.index + 1} 代表帧`} />

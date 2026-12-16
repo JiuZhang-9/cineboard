@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const path = require('node:path')
+const fsp = require('node:fs/promises')
 const { checkForUpdates, installUpdate } = require('./update.cjs')
 const projectService = require('./project.cjs')
 const exportService = require('./export.cjs')
@@ -36,6 +37,31 @@ function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('update:status', payload)
   }
+}
+
+function updateSettingsFile() {
+  return path.join(app.getPath('userData'), 'update-settings.json')
+}
+
+async function readUpdateSettings() {
+  try {
+    const raw = await fsp.readFile(updateSettingsFile(), 'utf8')
+    const parsed = JSON.parse(raw)
+    return { autoCheck: parsed?.autoCheck !== false }
+  } catch {
+    return { autoCheck: true }
+  }
+}
+
+async function writeUpdateSettings(patch) {
+  const current = await readUpdateSettings()
+  const next = { ...current, ...patch }
+  try {
+    await fsp.writeFile(updateSettingsFile(), JSON.stringify(next, null, 2), 'utf8')
+  } catch {
+    // 写入失败时设置只在本次会话生效。
+  }
+  return next
 }
 
 function createWindow() {
@@ -296,6 +322,16 @@ function registerIpc() {
     }
   })
 
+  ipcMain.handle('update:get-auto-check', async () => {
+    const settings = await readUpdateSettings()
+    return settings.autoCheck
+  })
+
+  ipcMain.handle('update:set-auto-check', async (_event, enabled) => {
+    const next = await writeUpdateSettings({ autoCheck: enabled !== false })
+    return next.autoCheck
+  })
+
   ipcMain.handle('update:install', () => {
     if (!app.isPackaged) return false
     return installUpdate()
@@ -305,9 +341,11 @@ function registerIpc() {
 function registerUpdater() {
   if (!app.isPackaged) return
 
-  // 启动后自动检查一次；网络抖动（如 ERR_CONNECTION_RESET）时静默重试一次。
+  // 启动后自动检查一次（可在设置中关闭）；网络抖动（如 ERR_CONNECTION_RESET）时静默重试一次。
   let retried = false
-  const check = () => {
+  const check = async () => {
+    const settings = await readUpdateSettings()
+    if (!settings.autoCheck) return
     checkForUpdates(sendUpdateStatus).catch((error) => {
       sendUpdateStatus({
         state: 'error',
@@ -316,7 +354,12 @@ function registerUpdater() {
       if (!retried) {
         retried = true
         setTimeout(() => {
-          checkForUpdates(sendUpdateStatus).catch(() => {})
+          readUpdateSettings()
+            .then((next) => {
+              if (!next.autoCheck) return
+              return checkForUpdates(sendUpdateStatus)
+            })
+            .catch(() => {})
         }, 6000)
       }
     })

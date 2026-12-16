@@ -49,6 +49,7 @@ type ReviewViewProps = {
   onRelinkOriginal: () => void
   onNotice: (message: string) => void
   onOpenHelp: () => void
+  onOpenSettings: () => void
   overlayOpen?: boolean
   intent?: ReviewIntent | null
   onIntentHandled?: () => void
@@ -83,6 +84,7 @@ export default function ReviewView({
   onRelinkOriginal,
   onNotice,
   onOpenHelp,
+  onOpenSettings,
   overlayOpen = false,
   intent = null,
   onIntentHandled,
@@ -1322,6 +1324,10 @@ export default function ReviewView({
           onClose={() => setAiOpen(false)}
           onApply={(patch) => updateSelectedShot(patch, true)}
           onNotice={onNotice}
+          onOpenSettings={() => {
+            setAiOpen(false)
+            onOpenSettings()
+          }}
         />
       ) : null}
 

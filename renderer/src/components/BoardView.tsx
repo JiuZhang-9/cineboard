@@ -5,7 +5,10 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 import {
   ArrowLeft,
   ArrowUUpLeft,
@@ -63,6 +66,12 @@ type Selected =
   | { type: 'annotation'; id: string }
   | null
 
+type ContextMenuState = {
+  x: number
+  y: number
+  target: Selected
+}
+
 type DragState = {
   type: 'pan' | 'card' | 'group' | 'annotation' | 'resize'
   id?: string
@@ -99,6 +108,8 @@ export default function BoardView({
   const [linkMode, setLinkMode] = useState(false)
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [historyState, setHistoryState] = useState({ undo: 0, redo: 0 })
 
   const rate = useMemo(
@@ -326,14 +337,14 @@ export default function BoardView({
     [linkSourceId, commitBoard, onNotice],
   )
 
-  const deleteSelected = useCallback(() => {
-    if (!selected) return
+  const removeItem = useCallback((target: Selected) => {
+    if (!target) return
     const current = boardRef.current
     let next = current
 
-    if (selected.type === 'card') {
+    if (target.type === 'card') {
       const cards = current.cards.filter(
-        (card) => card.id !== selected.id,
+        (card) => card.id !== target.id,
       )
       const cardIds = new Set(cards.map((card) => card.id))
       next = {
@@ -345,25 +356,25 @@ export default function BoardView({
             cardIds.has(connection.toCardId),
         ),
       }
-    } else if (selected.type === 'group') {
+    } else if (target.type === 'group') {
       next = {
         ...current,
         groups: current.groups.filter(
-          (group) => group.id !== selected.id,
+          (group) => group.id !== target.id,
         ),
       }
-    } else if (selected.type === 'connection') {
+    } else if (target.type === 'connection') {
       next = {
         ...current,
         connections: current.connections.filter(
-          (connection) => connection.id !== selected.id,
+          (connection) => connection.id !== target.id,
         ),
       }
-    } else if (selected.type === 'annotation') {
+    } else if (target.type === 'annotation') {
       next = {
         ...current,
         annotations: current.annotations.filter(
-          (annotation) => annotation.id !== selected.id,
+          (annotation) => annotation.id !== target.id,
         ),
       }
     }
@@ -371,7 +382,130 @@ export default function BoardView({
     if (next === current) return
     setSelected(null)
     commitBoard(next, true)
-  }, [selected, commitBoard])
+  }, [commitBoard])
+
+  const deleteSelected = useCallback(() => {
+    removeItem(selected)
+  }, [removeItem, selected])
+
+  const closeContextMenu = useCallback(() => setContextMenu(null), [])
+
+  const resolveBoardTarget = (
+    element: HTMLElement,
+    current: Board,
+  ): Selected => {
+    const cardElement = element.closest(
+      '[data-card-id]',
+    ) as HTMLElement | null
+    if (cardElement?.dataset.cardId) {
+      const id = cardElement.dataset.cardId
+      if (current.cards.some((card) => card.id === id)) {
+        return { type: 'card', id }
+      }
+    }
+    const groupElement = element.closest(
+      '[data-group-id]',
+    ) as HTMLElement | null
+    if (groupElement?.dataset.groupId) {
+      const id = groupElement.dataset.groupId
+      if (current.groups.some((group) => group.id === id)) {
+        return { type: 'group', id }
+      }
+    }
+    const connectionElement = element.closest(
+      '[data-connection-id]',
+    ) as HTMLElement | null
+    if (connectionElement?.dataset.connectionId) {
+      const id = connectionElement.dataset.connectionId
+      if (current.connections.some((item) => item.id === id)) {
+        return { type: 'connection', id }
+      }
+    }
+    const annotationElement = element.closest(
+      '[data-annotation-id]',
+    ) as HTMLElement | null
+    if (annotationElement?.dataset.annotationId) {
+      const id = annotationElement.dataset.annotationId
+      if (current.annotations.some((item) => item.id === id)) {
+        return { type: 'annotation', id }
+      }
+    }
+    return null
+  }
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const target = resolveBoardTarget(
+      event.target as HTMLElement,
+      boardRef.current,
+    )
+    if (target) setSelected(target)
+    setContextMenu({ x: event.clientX, y: event.clientY, target })
+  }
+
+  const renameGroup = useCallback(
+    (groupId: string) => {
+      const current = boardRef.current
+      const group = current.groups.find((item) => item.id === groupId)
+      if (!group) return
+      const text = window.prompt('场景组名称', group.title)
+      if (text === null) return
+      const nextTitle = text.trim()
+      if (!nextTitle || nextTitle === group.title) return
+      commitBoard(
+        {
+          ...current,
+          groups: current.groups.map((item) =>
+            item.id === groupId ? { ...item, title: nextTitle } : item,
+          ),
+        },
+        true,
+      )
+    },
+    [commitBoard],
+  )
+
+  const editAnnotation = useCallback(
+    (annotationId: string) => {
+      const current = boardRef.current
+      const annotation = current.annotations.find(
+        (item) => item.id === annotationId,
+      )
+      if (!annotation) return
+      const text = window.prompt('批注内容', annotation.text)
+      if (text === null) return
+      commitBoard(
+        {
+          ...current,
+          annotations: current.annotations.map((item) =>
+            item.id === annotationId
+              ? { ...item, text: text.trim() }
+              : item,
+          ),
+        },
+        true,
+      )
+    },
+    [commitBoard],
+  )
+
+  useEffect(() => {
+    if (!contextMenu) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const element = event.target as HTMLElement | null
+      if (element?.closest('[data-context-menu]')) return
+      setContextMenu(null)
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setContextMenu(null)
+    }
+    window.addEventListener('pointerdown', handlePointerDown, true)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown, true)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [contextMenu])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -431,6 +565,8 @@ export default function BoardView({
     event: ReactPointerEvent<HTMLDivElement>,
   ) => {
     if (event.button !== 0) return
+    // 阻止浏览器原生的文本选择 / 图片拖拽，否则拖卡片时会被「框选」打断。
+    event.preventDefault()
     const target = event.target as HTMLElement
     if (target.closest('button')) return
 
@@ -535,6 +671,13 @@ export default function BoardView({
 
     dragRef.current = drag
     setDragging(drag.type === 'pan' ? 'pan' : drag.type)
+    setDraggingId(
+      drag.type === 'card' ||
+        drag.type === 'group' ||
+        drag.type === 'annotation'
+        ? drag.id ?? null
+        : null,
+    )
     viewport?.setPointerCapture(event.pointerId)
   }
 
@@ -638,6 +781,7 @@ export default function BoardView({
     if (!drag) return
     dragRef.current = null
     setDragging(null)
+    setDraggingId(null)
     const viewport = viewportRef.current
     if (viewport?.hasPointerCapture(event.pointerId)) {
       viewport.releasePointerCapture(event.pointerId)
@@ -661,6 +805,7 @@ export default function BoardView({
     const drag = dragRef.current
     dragRef.current = null
     setDragging(null)
+    setDraggingId(null)
     const viewport = viewportRef.current
     if (viewport?.hasPointerCapture(event.pointerId)) {
       viewport.releasePointerCapture(event.pointerId)
@@ -822,7 +967,7 @@ export default function BoardView({
           <div className="board-title">
             <span className="workspace-kicker">STORYBOARD / 02</span>
             <strong>{project.name}</strong>
-            <span>{project.shots.length} 镜 · {board.cards.length} 卡</span>
+            <span>{project.shots.length} 镜 · {board.cards.length} 卡 · 右键更多操作</span>
           </div>
         </div>
 
@@ -850,15 +995,15 @@ export default function BoardView({
             </button>
           </div>
           <div className="action-group">
-            <button type="button" className="secondary-button compact" onClick={handleComplete}>
+            <button type="button" className="secondary-button compact" onClick={handleComplete} title="把还没上墙的镜头补成卡片（Ctrl+Z 可撤销）">
               <CheckSquare size={13} weight="regular" />
               补全卡片
             </button>
-            <button type="button" className="secondary-button compact" onClick={handleArrange}>
+            <button type="button" className="secondary-button compact" onClick={handleArrange} title="按镜头顺序把卡片重新排成网格">
               <GridFour size={13} weight="regular" />
               整理卡片
             </button>
-            <button type="button" className="secondary-button compact" onClick={handleAddGroup}>
+            <button type="button" className="secondary-button compact" onClick={handleAddGroup} title="新建场景组：拖住组头可以连同组内卡片一起移动">
               <SquaresFour size={13} weight="regular" />
               场景组
             </button>
@@ -869,11 +1014,12 @@ export default function BoardView({
                 setLinkMode((value) => !value)
                 setLinkSourceId(null)
               }}
+              title="连线模式：先点起点卡片，再点终点卡片，Esc 退出"
             >
               <LinkSimple size={13} weight="regular" />
               连线
             </button>
-            <button type="button" className="secondary-button compact" onClick={handleAddAnnotation}>
+            <button type="button" className="secondary-button compact" onClick={handleAddAnnotation} title="在画布中间添加一条文字批注">
               <NotePencil size={13} weight="regular" />
               批注
             </button>
@@ -912,6 +1058,8 @@ export default function BoardView({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onContextMenu={handleContextMenu}
+        onDragStart={(event) => event.preventDefault()}
       >
         <div
           className="board-world"
@@ -998,7 +1146,7 @@ export default function BoardView({
                 selected?.type === 'connection' &&
                 selected.id === connection.id
               return (
-                <g key={connection.id}>
+                <g key={connection.id} data-connection-id={connection.id}>
                   <path
                     className="board-connection-hit"
                     d={path}
@@ -1036,7 +1184,7 @@ export default function BoardView({
                 className={`board-card${
                   isSelected ? ' selected' : ''
                 }${isLinkSource ? ' link-source' : ''}${
-                  dragging === card.id ? ' is-dragging' : ''
+                  draggingId === card.id ? ' is-dragging' : ''
                 }`}
                 style={{
                   left: card.x,
@@ -1134,9 +1282,183 @@ export default function BoardView({
         ) : null}
 
         <div className="board-hint">
-          拖动卡片 · 滚轮缩放 · 拖动空白平移 · 双击卡片回拉片台
+          右键卡片 / 空白有更多操作 · 拖动卡片 · 滚轮缩放 · 拖动空白平移 · 双击卡片回拉片台
         </div>
       </div>
+
+      {contextMenu ? (
+        <div
+          className="board-context-menu"
+          data-context-menu
+          style={{
+            left: Math.min(contextMenu.x, window.innerWidth - 200),
+            top: Math.min(contextMenu.y, window.innerHeight - 260),
+          }}
+        >
+          {contextMenu.target?.type === 'card' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const card = boardRef.current.cards.find(
+                    (item) => item.id === contextMenu.target?.id,
+                  )
+                  closeContextMenu()
+                  if (card) onOpenShot(card.shotId)
+                }}
+              >
+                打开镜头
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'card') {
+                    setLinkMode(true)
+                    setLinkSourceId(contextMenu.target.id)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                从这张卡连线
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'card') {
+                    removeItem(contextMenu.target)
+                    onNotice('已从画布移除；重新进入分镜墙会按镜头自动补回。')
+                  }
+                  closeContextMenu()
+                }}
+              >
+                从画布移除
+              </button>
+            </>
+          ) : null}
+
+          {contextMenu.target?.type === 'group' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'group') {
+                    renameGroup(contextMenu.target.id)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                重命名场景组
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'group') {
+                    removeItem(contextMenu.target)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                删除场景组
+              </button>
+            </>
+          ) : null}
+
+          {contextMenu.target?.type === 'connection' ? (
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                if (contextMenu.target?.type === 'connection') {
+                  removeItem(contextMenu.target)
+                }
+                closeContextMenu()
+              }}
+            >
+              删除连线
+            </button>
+          ) : null}
+
+          {contextMenu.target?.type === 'annotation' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'annotation') {
+                    editAnnotation(contextMenu.target.id)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                编辑批注
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  if (contextMenu.target?.type === 'annotation') {
+                    removeItem(contextMenu.target)
+                  }
+                  closeContextMenu()
+                }}
+              >
+                删除批注
+              </button>
+            </>
+          ) : null}
+
+          {!contextMenu.target ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  handleComplete()
+                  closeContextMenu()
+                }}
+              >
+                补全卡片
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleArrange()
+                  closeContextMenu()
+                }}
+              >
+                整理卡片
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleAddGroup()
+                  closeContextMenu()
+                }}
+              >
+                新建场景组
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleAddAnnotation()
+                  closeContextMenu()
+                }}
+              >
+                添加批注
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleFit()
+                  closeContextMenu()
+                }}
+              >
+                适应画布
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
